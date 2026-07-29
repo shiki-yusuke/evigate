@@ -33,8 +33,14 @@ AI coding agents routinely report "tests pass", "lint is clean", "task complete"
 
 ## Quick start
 
+`evigate` is not published to npm yet — install from a local checkout:
+
 ```bash
-npm install -g evigate   # or: npm link from a local checkout
+git clone https://github.com/shiki-yusuke/evigate.git
+cd evigate
+npm install
+npm run build
+npm link   # exposes the `evigate` command globally
 
 # 1. Ingest one or more Claude Code session transcripts (JSONL)
 evigate ingest path/to/session.jsonl --db ./evigate.db
