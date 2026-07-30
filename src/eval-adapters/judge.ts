@@ -18,14 +18,23 @@
 // evaluating N mutants derived from the same source session, without a DB, never collides on
 // anything evaluateClaim actually looks at.
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Judge } from "acyclic-eval";
 import { parseClaudeCodeTranscript } from "../adapters/claude-code-transcript.js";
 import { evaluateClaim } from "../detectors.js";
 import type { Claim, TaskContract } from "../schema.js";
 import type { ActualVerdict, EvigateCaseInput } from "./types.js";
+
+// judge.version is tied to evigate's own package.json version, so a version bump signals a
+// changed judge identity to acyclic-eval's resume-staleness check. This alone isn't enough --
+// detectors.ts can change without a version bump -- so `evigate eval` also defaults resume to
+// false (see cli.ts's --resume option) rather than relying solely on this.
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const evigatePackageJsonPath = path.resolve(__dirname, "..", "..", "package.json");
+const evigateVersion = (JSON.parse(readFileSync(evigatePackageJsonPath, "utf8")) as { version: string }).version;
 
 declare global {
   // eslint-disable-next-line no-var
@@ -43,7 +52,7 @@ const EMPTY_CONTRACT: TaskContract = { obligations: [], prohibitions: [], scope_
 
 export const evigateJudge: Judge<EvigateCaseInput, ActualVerdict> = {
   id: "evigate-detectors",
-  version: "1.0.0",
+  version: evigateVersion,
 
   async evaluate(input: EvigateCaseInput): Promise<ActualVerdict> {
     const tmpDir = mkdtempSync(path.join(tmpdir(), "evigate-eval-adapter-judge-"));
