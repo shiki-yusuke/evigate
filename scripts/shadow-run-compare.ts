@@ -19,25 +19,28 @@
 // of the digest before hashing (the same two non-semantic differences documented in the
 // original shadow-run commit).
 //
-// Usage:
-//   npx tsc -p tsconfig.scripts.json && node dist-scripts/scripts/shadow-run-compare.js [--db ./evigate.db]
+// Usage (run from the repo root -- the baseline path and --db's default are both resolved
+// against process.cwd()):
+//
+//   npx tsx scripts/shadow-run-compare.ts [--db ./evigate.db]
 //     -- check mode (default): diffs the current run against scripts/shadow-run-baseline.json,
-//        case by case. Exits non-zero on any mismatch, missing case, or extra case.
-//   ... shadow-run-compare.js --db ./evigate.db --update-baseline
+//        case by case. Exits non-zero on any mismatch, missing case, or extra case. This is the
+//        easiest way to run it -- tsx resolves this script's and src/'s NodeNext-style ".js"
+//        import specifiers straight to their ".ts" sources, so no build step is needed.
+//   npx tsx scripts/shadow-run-compare.ts --db ./evigate.db --update-baseline
 //     -- regenerates scripts/shadow-run-baseline.json from the current run. Use this
 //        deliberately when the corpus changes on purpose (e.g. a session is added/removed) --
 //        review the diff this produces before committing it, the same as any other test fixture
 //        update.
 //
-// Must be run from the repo root (the baseline path and --db's default are both resolved
-// against process.cwd()).
-//
-// (a separate tsconfig is needed because this script spans both src/ and the installed
-// acyclic-eval package with a different rootDir than the main src-only build -- see
-// tsconfig.scripts.json. The compiled output also needs copies of fixtures/ and package.json
-// under dist-scripts/ for two unrelated __dirname-relative lookups elsewhere in src/ to resolve
-// correctly at that extra directory depth -- redact-dictionary.ts's default dictionary path and
-// eval-adapters/judge.ts's own package.json version lookup.)
+// Alternative (no tsx, compiled): `npx tsc -p tsconfig.scripts.json && node dist-scripts/scripts/shadow-run-compare.js`.
+// A separate tsconfig is needed here because this script spans both src/ and the installed
+// acyclic-eval package with a different rootDir than the main src-only build. That extra
+// rootDir depth also means dist-scripts/ needs its own copies of fixtures/ and package.json for
+// two unrelated __dirname-relative lookups elsewhere in src/ to resolve correctly --
+// redact-dictionary.ts's default dictionary path and eval-adapters/judge.ts's own package.json
+// version lookup:
+//   mkdir -p dist-scripts/fixtures && cp -r fixtures/. dist-scripts/fixtures/ && cp package.json dist-scripts/
 
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
