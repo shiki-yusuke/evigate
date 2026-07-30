@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import { Command } from "commander";
 import { glob } from "glob";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ingestFile } from "./ingest.js";
 import { Store, SessionCollisionError } from "./store.js";
 import { auditSession, formatAuditJson, formatAuditMarkdown } from "./audit.js";
 import { formatAuditHtml, formatAuditIndexHtml, summarizeVerdicts, type SessionIndexEntry } from "./audit-html.js";
-import { generateAllMutations, writeMutationOutputs } from "./mutation-runner.js";
-import { evaluateMutations, formatEvalReport } from "./mutation-eval.js";
 import { exportAllSessions, verifyNoResidualSecrets, writeExportOutputs } from "./export-corpus-runner.js";
 import { defaultAnonymizedCorpusDir } from "./corpus-sources.js";
 import { LlmClaimExtractor } from "./extractors/llm.js";
+
+// `mutate`/`eval` dynamically import their acyclic-eval adapter pieces from inside their own
+// action handlers (below), not statically here -- so that running `evigate mutate` never loads
+// eval-adapters/judge.js (and therefore never detectors.ts) into the process. See
+// eval-adapters/judge.ts's module doc comment and test/cli-import-isolation.test.ts.
 
 const program = new Command();
 
@@ -206,24 +208,32 @@ program
 program
   .command("mutate")
   .description(
-    "ingest 済み corpus の実 transcript に既知の改変（M1〜M8）を注入した mutant を生成する（Week 3 評価拡張。自己検証を通過したもののみ manifest に載せる）。" +
-      "Week 4: source は匿名化コーパス（--anonymized-dir、既定 ~/.evigate/corpus）を優先し、無ければ生 transcript にフォールバックする",
+    "acyclic-eval 経由で ingest 済み corpus の実 transcript に既知の改変（M1〜M8）を注入した mutant を生成する" +
+      "（generate 時に judge/detectors は一切ロードしない）。" +
+      "source は匿名化コーパス（--anonymized-dir、既定 ~/.evigate/corpus）を優先し、無ければ生 transcript にフォールバックする",
   )
   .option("--db <path>", "参照する SQLite DB（ingest 済みの corpus）", "./evigate.db")
   .option("--out <dir>", "mutant 出力先ディレクトリ（.gitignore 済み。コミットしないこと）", "./mutations")
   .option("--anonymized-dir <dir>", "匿名化コーパスのディレクトリ（既定: ~/.evigate/corpus）")
   .action(async (opts: { db: string; out: string; anonymizedDir?: string }) => {
-    const store = new Store(opts.db);
+    // Dynamic import: keeps eval-adapters/judge.js (and therefore detectors.ts) out of this
+    // code path entirely -- see eval-adapters/judge.ts's module doc comment and
+    // test/cli-import-isolation.test.ts.
+    const { generate } = await import("acyclic-eval");
+    const { buildEvigateCorpus } = await import("./eval-adapters/corpus.js");
+    const { evigateMutationOperators } = await import("./eval-adapters/operators.js");
+
     const anonymizedDir = opts.anonymizedDir ?? defaultAnonymizedCorpusDir();
-    const { entries, files, skipped, unresolvedSources, rawFallbackSessions } = await generateAllMutations(store, { anonymizedDir });
+    const store = new Store(opts.db);
+    const { corpus, unresolvedSources, rawFallbackSessions } = await buildEvigateCorpus(store, { anonymizedDir });
     store.close();
 
-    writeMutationOutputs(opts.out, entries, files);
+    const result = await generate(opts.out, evigateMutationOperators, corpus);
 
     const byOperator: Record<string, number> = {};
-    for (const e of entries) byOperator[e.operator] = (byOperator[e.operator] ?? 0) + 1;
+    for (const e of result.manifest.entries) byOperator[e.operatorId] = (byOperator[e.operatorId] ?? 0) + 1;
 
-    console.log(`Generated ${entries.length} mutant(s) into ${opts.out}`);
+    console.log(`Generated ${result.manifest.entries.length} mutant(s) into ${opts.out}`);
     console.log(`by operator: ${JSON.stringify(byOperator)}`);
     console.log(`source: anonymized corpus dir = ${anonymizedDir}`);
 
@@ -238,9 +248,12 @@ program
       );
       for (const s of rawFallbackSessions) console.warn(`  - ${s}`);
     }
-    if (skipped.length > 0) {
-      console.warn(`\n[warn] ${skipped.length} candidate mutation(s) failed self-validation and were skipped (not included in manifest):`);
-      for (const s of skipped) console.warn(`  - ${s.operator} / ${s.sourceSession}: ${s.reason}`);
+    const skippedTotal = result.operatorStats.reduce((sum, s) => sum + s.skipped.length, 0);
+    if (skippedTotal > 0) {
+      console.warn(`\n[warn] ${skippedTotal} candidate mutation(s) failed self-validation and were skipped (not included in manifest):`);
+      for (const stats of result.operatorStats) {
+        for (const s of stats.skipped) console.warn(`  - ${stats.operatorId}: ${s.reason}`);
+      }
     }
 
     for (const op of ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"]) {
@@ -299,60 +312,62 @@ program
 
 program
   .command("eval")
-  .description("mutation manifest どおりに mutant を一時 DB へ ingest→audit し、期待 verdict との一致率を報告する（JSON + Markdown）")
+  .description(
+    "acyclic-eval 経由で mutation manifest を evaluate→score する（detector-only の EvigateJudge を使用。" +
+      "DB は一切使わない。旧形式の manifest.json を検出した場合は明示エラーで停止する）",
+  )
   .option("--mutations <dir>", "`evigate mutate` の出力ディレクトリ（manifest.json を含む）")
   .option(
-    "--db <path>",
-    "評価用 SQLite DB のパスを明示指定する（既定: mkdtemp 配下の使い捨て DB）。指定する場合は --allow-existing-db が必須",
-  )
-  .option(
-    "--allow-existing-db",
-    "F10-6: --db を明示指定する際の安全解除フラグ。本番 corpus DB（既定 ./evigate.db 等）との共有事故を防ぐため、" +
-      "--db を渡す場合はこのフラグが無いと拒否する",
+    "--resume",
+    "既存の observations.jsonl を再利用する（デフォルトは無効 = 毎回全件再評価）。" +
+      "judge（detectors.ts の判定ロジック）を前回実行後に変更していない場合のみ安全。" +
+      "変更後に --resume すると、古い judge の結果が新しい judge の結果と誤って混在しうる" +
+      "（EvigateJudge.version は evigate 自体のバージョンに連動しており、バージョンが変わっていれば" +
+      "acyclic-eval 側が judge identity 不一致を検出して該当ケースを再評価するが、" +
+      "パッケージバージョンを上げずに detectors.ts だけを変更した場合はこの防御が効かないため、" +
+      "既定を無効側に倒している）",
     false,
   )
-  .option("--out <dir>", "レポート出力先ディレクトリ", "")
-  .action(async (opts: { mutations?: string; db?: string; allowExistingDb: boolean; out: string }) => {
+  .option("--db <path>", "[非推奨・無視されます] 新しい detector-only 評価は DB を一切使わないため無効")
+  .option("--allow-existing-db", "[非推奨・無視されます] 新しい detector-only 評価は DB を一切使わないため無効", false)
+  .option("--out <dir>", "[非推奨] レポートは --mutations 直下（manifest.json と同じ場所）に書かれる。指定しても無視される", "")
+  .action(async (opts: { mutations?: string; resume: boolean; db?: string; allowExistingDb: boolean; out: string }) => {
     if (!opts.mutations) {
       console.error("--mutations <dir> を指定してください。");
       process.exitCode = 1;
       return;
     }
-    if (opts.db && !opts.allowExistingDb) {
-      console.error(
-        "--db を明示指定する場合は --allow-existing-db を付けてください（本番 corpus DB との共有事故防止。F10-6）。" +
-          "使い捨て DB で良ければ --db を省略してください（mkdtemp 配下に自動生成します）。",
-      );
-      process.exitCode = 1;
-      return;
+    if (opts.db !== undefined) {
+      console.warn("[warn] --db は無視されます（新しい detector-only 評価は DB を一切使いません）。");
+    }
+    if (opts.allowExistingDb) {
+      console.warn("[warn] --allow-existing-db は無視されます（新しい detector-only 評価は DB を一切使いません）。");
+    }
+    if (opts.out) {
+      console.warn(`[warn] --out は無視されます（レポートは常に --mutations（${opts.mutations}）直下に書かれます）。`);
     }
 
-    // F10-6: --db 未指定時は本番 corpus DB（既定 ./evigate.db）を絶対に踏まない使い捨て DB
-    // （mkdtemp 配下）を既定にする。評価終了後に自動で削除する（--db 明示時は削除しない、
-    // ユーザーが管理するファイルのため）。
-    const ownedTmpDir = opts.db ? undefined : mkdtempSync(path.join(tmpdir(), "evigate-eval-"));
-    const dbPath = opts.db ?? path.join(ownedTmpDir!, "eval.db");
-    const outDir = opts.out || path.join(opts.mutations, "eval-reports");
+    // Dynamic import: mirrors the `mutate` command's isolation (and acyclic-eval's own
+    // generateConfig/evaluateConfig split) -- not load-bearing here since `eval` is exactly
+    // the code path that's *supposed* to load the judge, but kept consistent for readability.
+    const { evaluate, score, formatReport } = await import("acyclic-eval");
+    const { evigateJudge } = await import("./eval-adapters/judge.js");
+    const { verdictComparator } = await import("./eval-adapters/comparator.js");
 
-    try {
-      const results = await evaluateMutations(opts.mutations, dbPath);
-      const { json, markdown } = formatEvalReport(results);
+    await evaluate(opts.mutations, evigateJudge, { resume: opts.resume });
+    // M4 has zero natural occurrences in the current corpus (README's Evaluation section) --
+    // that's a known, accepted coverage gap, not a regression, so it's the one operator allowed
+    // to have zero structurally-valid cases without failing the gate. Any other operator
+    // dropping to zero should fail loudly.
+    const report = score(opts.mutations, verdictComparator, { allowZeroGenerated: ["M4"] });
+    const { markdown } = formatReport(report);
 
-      mkdirSync(outDir, { recursive: true });
-      writeFileSync(path.join(outDir, "report.json"), json);
-      writeFileSync(path.join(outDir, "report.md"), markdown);
+    console.log(markdown);
+    console.log(`\nReports written to: ${opts.mutations} (manifest.json / observations.jsonl / report.json / report.md)`);
 
-      console.log(markdown);
-      console.log(`\nReports written to: ${outDir}`);
-      console.log(`(evaluated against ${ownedTmpDir ? "a disposable mkdtemp DB (deleted on exit)" : `--db ${dbPath}`})`);
-
-      const overallTotal = results.length;
-      const overallMatch = results.filter((r) => r.match).length;
-      if (overallTotal > 0 && overallMatch / overallTotal < 0.95) {
-        process.exitCode = 1;
-      }
-    } finally {
-      if (ownedTmpDir) rmSync(ownedTmpDir, { recursive: true, force: true });
+    const passRateOk = report.overall.evaluated === 0 || report.overall.passed / report.overall.evaluated >= 0.95;
+    if (!report.pass || !passRateOk) {
+      process.exitCode = 1;
     }
   });
 

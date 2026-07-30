@@ -21,6 +21,18 @@
 
 import type { Claim, CommandClass, Event, TaskContract, Verdict } from "./schema.js";
 
+declare global {
+  // eslint-disable-next-line no-var
+  var __evigateDetectorsModuleLoadCount: number | undefined;
+}
+
+// Import-side-effect marker, test-only instrumentation with no production effect (mirrors
+// eval-adapters/judge.ts's __evigateJudgeModuleLoadCount). Lets
+// test/cli-import-isolation.test.ts verify that none of eval-adapters/{corpus,operators,
+// self-validate,mutation-logic}.ts -- the modules `evigate mutate` actually loads -- pull this
+// module into the graph, directly or transitively.
+globalThis.__evigateDetectorsModuleLoadCount = (globalThis.__evigateDetectorsModuleLoadCount ?? 0) + 1;
+
 const CLASS_FOR_KIND: Record<"test_pass" | "lint_clean" | "build_ok", CommandClass[]> = {
   test_pass: ["test", "composite"],
   lint_clean: ["lint", "composite"],
