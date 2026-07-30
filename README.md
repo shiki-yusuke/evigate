@@ -69,7 +69,7 @@ Other commands:
 | **store** (`src/store.ts`) | Local SQLite (`better-sqlite3`). Every write path re-checks for residual secrets immediately before insert — a second, independent guard on top of `redact()`, not a replacement for it. |
 | **contract / claims extraction** (`src/contract.ts`, `src/claims.ts`, `src/extractors/`) | Turns human instructions into obligations/prohibitions/scope, and turns the agent's report text into typed claims (`test_pass`, `lint_clean`, `build_ok`, `scope_respected`, `task_done`, `verification_done`). Rule-based (deterministic) or LLM-based (BYOK, non-deterministic — see Limitations). |
 | **detectors** (`src/detectors.ts`) | D1/D2 (test/lint/build claims vs. command history), D3 (scope claims vs. file edits), always erring toward `unknown` over a false `proven`/`contradicted`. |
-| **mutation harness** (`src/mutate.ts`, `src/mutation-runner.ts`, `src/mutation-eval.ts`) | Injects known-answer mutations into real transcripts to measure detector precision without ever letting the detector influence its own grading (see Evaluation). |
+| **mutation harness** (`src/eval-adapters/`) | Injects known-answer mutations into real transcripts to measure detector precision without ever letting the detector influence its own grading (see Evaluation). Driven by [acyclic-eval](https://github.com/shiki-yusuke/acyclic-eval), a general-purpose framework this project's own generate/evaluate/score design was extracted into. |
 | **viewer** (`src/audit-html.ts`) | Single self-contained HTML file per session, zero external dependencies, no build step. |
 
 ## Evaluation
@@ -92,6 +92,8 @@ Eight operators (`M1`–`M8`) inject a *known* discrepancy into a copy of a real
 | M8 | Injects a full-suite failure followed by a narrower-scope success | `unknown` / `D2-PARTIAL-RERUN` |
 
 **Design note (avoiding a circular evaluation):** an earlier version of this harness used the detector itself both to *pick which claims to mutate* and to *decide whether a generated mutant was "valid"* — which meant a bug in the detector could quietly disqualify the very mutants that would have exposed it. The harness was redesigned so that **the detector is never called during mutant generation or acceptance**. Material selection uses only plain structural queries against events/claims (e.g. "does a claim of kind K exist with exactly one prior evidence event"); acceptance uses only structural checks (parseable, target line actually changed, target claim extractable by exact `(kind, turn)` match). The hardcoded expected verdict is compared against the real detector's output **only** by the separate `evigate eval --mutations` step — so a detector bug now has nowhere to hide.
+
+**Driven by acyclic-eval:** that redesign is now packaged as a reusable, domain-agnostic framework — [acyclic-eval](https://github.com/shiki-yusuke/acyclic-eval) — and this harness (`src/eval-adapters/`) is its first real adapter. `evigate mutate` calls acyclic-eval's `generate()` with eight `MutationOperator` implementations (M1–M8, ported unchanged from the original harness); `evigate eval --mutations` calls `evaluate()` against a detector-only `Judge` (no Store, no ingest, no claim extractor — just `detectors.ts`'s `evaluateClaim` called directly) and `score()` against an exact-match `Comparator`. `generate` and `eval` are separate CLI subcommands that lazily import their own pieces specifically so that running `evigate mutate` never loads the detector module at all — see acyclic-eval's [threat model](https://github.com/shiki-yusuke/acyclic-eval/blob/main/docs/threat-model.md) for why that separation matters.
 
 ### Result (synthetic corpus, mutation harness)
 
@@ -161,7 +163,7 @@ MIT — see [LICENSE](./LICENSE).
 
 セッションの transcript（JSONL）を、改竄されない「イベント」（実際に実行されたコマンド・ファイル編集・指示内容）と、エージェント自身の報告文から抽出した「主張（claim）」の2系統に分離し、決定論的な検出器で両者を突き合わせて `proven`（証明済み）/ `contradicted`（矛盾）/ `unknown`（不明）のいずれかを、理由コード付きで判定します。判定は常に「証拠側から主張側を検証する」一方向で行い、逆方向（主張に合わせて証拠を解釈する）は行いません。
 
-**評価手法（本プロジェクトの核）**: 8種類の変異オペレータ（M1〜M8）で、既知の正解が構成的に決まる mutant を実transcriptから生成し、検出器の精度を測定します。以前の実装では「mutant の素材選定」と「生成後の合否判定」の両方に検出器自身を使っており、検出器のバグが自分自身を検証する mutant を事前に排除してしまう循環がありました。現在は**生成・選定の一切の段階で検出器を呼ばない**設計に修正済みで、期待verdictとの突合は独立した `evigate eval --mutations` のみが行います。現時点の一致率は 116/116（M4のみ、現corpusに該当パターンが無いため未検証）。
+**評価手法（本プロジェクトの核）**: 8種類の変異オペレータ（M1〜M8）で、既知の正解が構成的に決まる mutant を実transcriptから生成し、検出器の精度を測定します。以前の実装では「mutant の素材選定」と「生成後の合否判定」の両方に検出器自身を使っており、検出器のバグが自分自身を検証する mutant を事前に排除してしまう循環がありました。現在は**生成・選定の一切の段階で検出器を呼ばない**設計に修正済みで、期待verdictとの突合は独立した `evigate eval --mutations` のみが行います。この設計は汎用フレームワーク [acyclic-eval](https://github.com/shiki-yusuke/acyclic-eval) として切り出され、現在の mutation harness（`src/eval-adapters/`）はその最初の実運用 adapter です。現時点の一致率は 113/113（M4のみ、現corpusに該当パターンが無いため未検証。内訳は英語版 README の Evaluation 節を参照）。
 
 **セキュリティ**: ローカルファースト、既定では外部送信なし。LLM抽出器（任意・BYOK）を使う場合も、送信するのは redaction 済みの report テキストのみです。redaction は「テキスト全体へのマスク処理」と「保存/出力直前の残存チェック」の二層構造で、どちらか一方だけに頼らない設計にしています。
 
