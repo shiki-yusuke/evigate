@@ -16,6 +16,18 @@ import { evaluateClaims } from "./detectors.js";
 import type { Store } from "./store.js";
 import type { Claim, Event, TaskContract, Verdict } from "./schema.js";
 
+declare global {
+  // eslint-disable-next-line no-var
+  var __evigateAuditModuleLoadCount: number | undefined;
+}
+
+// Import-side-effect marker, test-only instrumentation with no production effect (see
+// detectors.ts's __evigateDetectorsModuleLoadCount, which this module always transitively
+// triggers too since it imports detectors.ts directly -- kept as its own independent marker so
+// test/cli-import-isolation.test.ts's assertion stays meaningful even if that import ever
+// changes).
+globalThis.__evigateAuditModuleLoadCount = (globalThis.__evigateAuditModuleLoadCount ?? 0) + 1;
+
 export interface AuditResult {
   sessionId: string;
   events: Event[];
