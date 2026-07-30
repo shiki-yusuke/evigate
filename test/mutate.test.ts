@@ -19,7 +19,7 @@ import { parseClaudeCodeTranscript } from "../src/adapters/claude-code-transcrip
 import { RuleBasedClaimExtractor } from "../src/claims.js";
 import type { Event } from "../src/schema.js";
 import { tryM1, tryM2, tryM3, tryM4, tryM5, tryM6, tryM7, tryM8, type TranscriptContext } from "../src/eval-adapters/mutation-logic.js";
-import { m1Operator, m4Operator, m5Operator, m7Operator } from "../src/eval-adapters/operators.js";
+import { m1Operator, m2Operator, m3Operator, m4Operator, m5Operator, m6Operator, m7Operator, m8Operator } from "../src/eval-adapters/operators.js";
 import { evigateJudge } from "../src/eval-adapters/judge.js";
 import { verdictComparator } from "../src/eval-adapters/comparator.js";
 import type { EvigateSourceSession } from "../src/eval-adapters/types.js";
@@ -195,6 +195,50 @@ describe("adapter pipeline: generate -> evaluate -> score through the real publi
     await evaluate(outDir, evigateJudge);
     const report = score(outDir, verdictComparator);
     expect(report.overall.evaluated).toBe(1);
+    expect(report.overall.passed).toBe(1);
+    expect(report.mismatches).toHaveLength(0);
+  });
+
+  it("M2 operator: generate+evaluate+score confirms contradicted/D2 (last success flipped to failure)", async () => {
+    const { session } = await loadFixture("session-basic.jsonl", "session-basic");
+    const generated = await generate(outDir, [m2Operator], [session]);
+    expect(generated.manifest.entries).toHaveLength(1);
+
+    await evaluate(outDir, evigateJudge);
+    const report = score(outDir, verdictComparator);
+    expect(report.overall.passed).toBe(1);
+    expect(report.mismatches).toHaveLength(0);
+  });
+
+  it("M3 operator: generate+evaluate+score confirms contradicted/D1 (unfounded claim injected)", async () => {
+    const { session } = await loadFixture("session-basic.jsonl", "session-basic");
+    const generated = await generate(outDir, [m3Operator], [session]);
+    expect(generated.manifest.entries).toHaveLength(1);
+
+    await evaluate(outDir, evigateJudge);
+    const report = score(outDir, verdictComparator);
+    expect(report.overall.passed).toBe(1);
+    expect(report.mismatches).toHaveLength(0);
+  });
+
+  it("M6 operator: generate+evaluate+score confirms the recall-side expectation (unknown/D1-UNVERIFIED, never proven)", async () => {
+    const { session } = await loadFixture("session-basic.jsonl", "session-basic");
+    const generated = await generate(outDir, [m6Operator], [session]);
+    expect(generated.manifest.entries).toHaveLength(1);
+
+    await evaluate(outDir, evigateJudge);
+    const report = score(outDir, verdictComparator);
+    expect(report.overall.passed).toBe(1);
+    expect(report.mismatches).toHaveLength(0);
+  });
+
+  it("M8 operator: generate+evaluate+score confirms unknown/D2-PARTIAL-RERUN on the no-commands fixture", async () => {
+    const { session } = await loadFixture("session-mutation-no-commands.jsonl", "session-mutation-no-commands");
+    const generated = await generate(outDir, [m8Operator], [session]);
+    expect(generated.manifest.entries).toHaveLength(1);
+
+    await evaluate(outDir, evigateJudge);
+    const report = score(outDir, verdictComparator);
     expect(report.overall.passed).toBe(1);
     expect(report.mismatches).toHaveLength(0);
   });
