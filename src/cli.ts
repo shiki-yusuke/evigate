@@ -317,10 +317,21 @@ program
       "DB は一切使わない。旧形式の manifest.json を検出した場合は明示エラーで停止する）",
   )
   .option("--mutations <dir>", "`evigate mutate` の出力ディレクトリ（manifest.json を含む）")
+  .option(
+    "--resume",
+    "既存の observations.jsonl を再利用する（デフォルトは無効 = 毎回全件再評価）。" +
+      "judge（detectors.ts の判定ロジック）を前回実行後に変更していない場合のみ安全。" +
+      "変更後に --resume すると、古い judge の結果が新しい judge の結果と誤って混在しうる" +
+      "（EvigateJudge.version は evigate 自体のバージョンに連動しており、バージョンが変わっていれば" +
+      "acyclic-eval 側が judge identity 不一致を検出して該当ケースを再評価するが、" +
+      "パッケージバージョンを上げずに detectors.ts だけを変更した場合はこの防御が効かないため、" +
+      "既定を無効側に倒している）",
+    false,
+  )
   .option("--db <path>", "[非推奨・無視されます] 新しい detector-only 評価は DB を一切使わないため無効")
-  .option("--allow-existing-db", "[非推奨・無視されます]", false)
+  .option("--allow-existing-db", "[非推奨・無視されます] 新しい detector-only 評価は DB を一切使わないため無効", false)
   .option("--out <dir>", "[非推奨] レポートは --mutations 直下（manifest.json と同じ場所）に書かれる。指定しても無視される", "")
-  .action(async (opts: { mutations?: string; db?: string; allowExistingDb: boolean; out: string }) => {
+  .action(async (opts: { mutations?: string; resume: boolean; db?: string; allowExistingDb: boolean; out: string }) => {
     if (!opts.mutations) {
       console.error("--mutations <dir> を指定してください。");
       process.exitCode = 1;
@@ -328,6 +339,9 @@ program
     }
     if (opts.db !== undefined) {
       console.warn("[warn] --db は無視されます（新しい detector-only 評価は DB を一切使いません）。");
+    }
+    if (opts.allowExistingDb) {
+      console.warn("[warn] --allow-existing-db は無視されます（新しい detector-only 評価は DB を一切使いません）。");
     }
     if (opts.out) {
       console.warn(`[warn] --out は無視されます（レポートは常に --mutations（${opts.mutations}）直下に書かれます）。`);
@@ -340,14 +354,19 @@ program
     const { evigateJudge } = await import("./eval-adapters/judge.js");
     const { verdictComparator } = await import("./eval-adapters/comparator.js");
 
-    await evaluate(opts.mutations, evigateJudge);
-    const report = score(opts.mutations, verdictComparator);
+    await evaluate(opts.mutations, evigateJudge, { resume: opts.resume });
+    // M4 has zero natural occurrences in the current corpus (README's Evaluation section) --
+    // that's a known, accepted coverage gap, not a regression, so it's the one operator allowed
+    // to have zero structurally-valid cases without failing the gate. Any other operator
+    // dropping to zero should fail loudly.
+    const report = score(opts.mutations, verdictComparator, { allowZeroGenerated: ["M4"] });
     const { markdown } = formatReport(report);
 
     console.log(markdown);
     console.log(`\nReports written to: ${opts.mutations} (manifest.json / observations.jsonl / report.json / report.md)`);
 
-    if (report.overall.evaluated > 0 && report.overall.passed / report.overall.evaluated < 0.95) {
+    const passRateOk = report.overall.evaluated === 0 || report.overall.passed / report.overall.evaluated >= 0.95;
+    if (!report.pass || !passRateOk) {
       process.exitCode = 1;
     }
   });
