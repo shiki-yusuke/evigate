@@ -1,0 +1,71 @@
+schema_version: "1.0"
+intent_id: I-2026-08-27-acyclic-eval-pin-0-1-4
+test_matrix:
+  - ears_rule: pin 更新 (package.json exact 0.1.4 + lock 整合)
+    test_type: manual
+    test_file: package.json
+    test_name: npm ci クリーン導入 (107 packages, exit 0)
+    status: existing
+  - ears_rule: API 互換 (typecheck + 全テスト green)
+    test_type: regression
+    test_file: test/ (vitest 16 files)
+    test_name: 220 テスト全 pass、0.1.0 ベースラインとファイル単位で一致
+    status: existing
+  - ears_rule: 決定的出力のケース単位一致 (shadow 比較)
+    test_type: integration
+    test_file: scripts/shadow-run-compare.ts
+    test_name: 実コーパス DB 113 ケース、caseId/target_lines/expected/digest/actual 全一致
+    status: existing
+test_gaps:
+  - taxonomy: compatibility_missed
+    description: shadow 比較はローカルの実コーパス DB (evigate.db) に依存し、CI では実行されない (CI は vitest
+      のみ)。将来 DB 非依存の固定 fixture に縮約すれば CI 常設できる
+    priority: low
+manual_verification:
+  - id: MV-01
+    description: node_modules/.bin/acyclic-eval --help の応答確認 (0.1.0 = 無出力 / 0.1.4 =
+      usage 正常表示)。上流 bin symlink isMain 修正の取り込みを実機で確認
+    expected_status: 0.1.4 で usage が表示される (確認済み 2026-08-27)
+goal_stopping_condition:
+  - npm ci / typecheck / vitest 220 全 green + shadow 113 ケース一致 + bin --help 応答
+  - 受入条件 3 件すべて PASS (arm C builder 報告と orchestrator 検収の二重照合)
+spec_consensus:
+  spec_ssot_ref: docs/spec/I-2026-08-27-acyclic-eval-pin-0-1-4/I-2026-08-27-acyclic-eval-pin-0-1-4/spec.md
+  spec_digest: f1e3463e5d647eca9dc3a7432b6a815a9ea854502bc783d74421fb8acca1400d
+  verification_digest: 5d3afe462612223d7b1a538e0e9e7a15fc4f7dc23512d1972109ad323dd85f07
+  deviations: []
+  reviewer_ack:
+    reviewer_kind: self
+    reviewer_id: shiki-yusuke-orchestrator
+    acked_at: 2026-08-26T17:01:56.615Z
+    spec_sha256: f1e3463e5d647eca9dc3a7432b6a815a9ea854502bc783d74421fb8acca1400d
+    verification_sha256: 5d3afe462612223d7b1a538e0e9e7a15fc4f7dc23512d1972109ad323dd85f07
+    note: cross_check 追記後の最終 ack。low risk / builder(Sonnet5 arm C)+orchestrator 二重照合
+success_criteria_matrix:
+  - criterion: package.json の acyclic-eval が exact "0.1.4" になり、package-lock.json
+      が整合し `npm ci` がクリーン環境で成功する
+    covered_by: manual
+    evidence: package.json:44 が caret なし "0.1.4"。npm ci が 107 packages / exit 0
+      (verification-after-0.1.4.md §0)
+    negation_test: lock 不整合や peer 衝突があれば npm ci が non-zero exit で fail する経路を npm ci
+      自体が担う (実行済み・exit 0)
+  - criterion: 既存テストスイート（lint / typecheck / test）が 0.1.0 時と同一に全 green
+    covered_by: test
+    evidence: typecheck exit 0、vitest 16 files / 220 tests 全 pass。0.1.0 ベースライン
+      (verification-baseline-0.1.0.md) とファイル単位内訳まで一致
+    negation_test: API 齟齬があれば typecheck または adapter テスト (test/mutate.test.ts 9件) が
+      fail する。ベースライン取得→更新→再実行の順で差分検出可能な形にした
+  - criterion: acyclic-eval 経由の mutation 評価の決定的出力が pin
+      更新前後でケース単位一致（不一致が1件でもあれば差分原因を特定するまで merge しない）
+    covered_by: test
+    evidence: scripts/shadow-run-compare.ts で実コーパス DB 113 ケースを 0.1.0(更新前に取得)/ 0.1.4
+      で比較、operator 別件数・ケース単位フィールド全一致、mismatch 0 件 (verification-after-0.1.4.md
+      §3)
+    negation_test: 1 ケースでも不一致なら compare が mismatch を報告する (mismatch 検出経路は Phase 2
+      adapter 導入時の shadow run で実証済みの既存機構)
+cross_check_intent_vs_spec:
+  performed_at: 2026-08-27 (Phase 4)
+  finding: 齟齬なし。intent.success 3件は spec の受入条件と1:1で対応（逐語一致）、spec の非目標
+    （examples/README.ja の取り込み・pin ポリシー変更）は intent の non_goal 相当として diff に
+    含まれないことを確認（変更は package.json / package-lock.json / docs/spec/** のみ）。 spec
+    独自ルール「否定側テスト」は matrix の negation_test 3件でカバー

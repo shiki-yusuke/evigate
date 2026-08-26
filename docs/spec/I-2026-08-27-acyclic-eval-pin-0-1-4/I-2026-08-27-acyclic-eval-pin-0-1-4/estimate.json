@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "intent_id": "I-2026-08-27-acyclic-eval-pin-0-1-4",
+  "revisions": [
+    {
+      "revision_id": "r1",
+      "estimated_at": "2026-08-26T16:52:14.273Z",
+      "as_of_phase": "3_implement",
+      "repo_commit": "a9e51ceef2ab2bb2424c51c6690bae3775b784e0",
+      "estimator_version": "lane-estimator/0.1.0",
+      "predictors": {
+        "files_touched_estimate": null,
+        "files_touched_observed": null,
+        "layers_crossed": null,
+        "risk_class": "low",
+        "spec_rule_count": null,
+        "novel_surface": "unknown"
+      },
+      "token_basis": "agent-cost-raw-total/v1",
+      "neighbors": [],
+      "population_condition": {
+        "population_size": 3,
+        "method": "abstained",
+        "experimental": true
+      },
+      "decision_v2": {
+        "schema_version": "estimate/v2",
+        "target": {
+          "metric": "tokens",
+          "unit": "tokens"
+        },
+        "decision": {
+          "status": "abstained",
+          "reason_codes": [
+            "NOVEL_SURFACE_UNKNOWN"
+          ]
+        },
+        "applicability": {
+          "status": "unknown"
+        },
+        "cohort": {
+          "agent_type": "claude-code",
+          "model_provider": "anthropic",
+          "model_generation": "sonnet-5",
+          "model_id": "claude-sonnet-5",
+          "routing_policy_digest": "23965dcbf39ff9fe371f8d6d8c6c2cd94153122ff1e53eb5c8b2e83839230020",
+          "prompt_policy_digest": "22f35f291188608f514bcc2ca79a6fc8dccb332e9adf3ed8b167725477693c56",
+          "measure_contract_version": "measure/v1",
+          "token_basis": "agent-cost-raw-total/v1",
+          "execution_profile_digest": "e4e782b7ca6223ad8a490f5b626d79fb784d9f3be6649e95d13bc3579b6b27c8"
+        },
+        "population": {
+          "candidate_count": 4,
+          "eligible_count": 0,
+          "excluded_by_reason": {
+            "MODEL_GENERATION_MISMATCH": 3,
+            "TOKEN_BASIS_MISMATCH": 1
+          }
+        },
+        "prediction_interval": {
+          "status": "insufficient_data"
+        },
+        "coverage_history": {
+          "frozen_predictions_only": true
+        },
+        "drift": {
+          "status": "insufficient_data"
+        }
+      }
+    }
+  ]
+}
