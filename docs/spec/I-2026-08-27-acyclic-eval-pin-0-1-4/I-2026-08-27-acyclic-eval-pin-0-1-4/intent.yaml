@@ -1,0 +1,46 @@
+schema_version: "1.0"
+intent_id: I-2026-08-27-acyclic-eval-pin-0-1-4
+execution_mode: manual
+budget: []
+intent:
+  business_goal: 依存 acyclic-eval を registry 0.1.4 へ更新し、bin symlink 修正等の上流 fix
+    を取り込みつつ evaluate 経路の互換を shadow 検証で担保する
+  user_visible_intent: evigate の acyclic-eval exact pin を 0.1.0→0.1.4 に更新（挙動不変の確認付き）
+  success:
+    - package.json の acyclic-eval が exact "0.1.4" になり、package-lock.json が整合し `npm ci` がクリーン環境で成功する
+    - 既存テストスイート（lint / typecheck / test）が 0.1.0 時と同一に全 green
+    - acyclic-eval 経由の mutation 評価の決定的出力が pin 更新前後でケース単位一致（不一致が1件でもあれば差分原因を特定するまで merge しない）
+  non_goal: []
+  constraints: []
+  primary_user: evigate maintainer
+  state_segments: []
+  known_affected_behavior: []
+  declared_risk: low
+ai_inferred_scope:
+  affected_layers:
+    - dependencies
+  related_files: []
+  required_docs: []
+  confidence: low
+  open_questions: []
+  allowed_paths:
+    - package.json
+    - package-lock.json
+    - docs/spec/I-2026-08-27-acyclic-eval-pin-0-1-4/**
+  forbidden_paths: []
+
+premise_evidence:
+  required: true
+  method: data
+  reproduced: true
+  evidence: "npm pack で acyclic-eval@0.1.0 / @0.1.4 の実 tarball を取得し全ファイル diff。ライブラリ src の変更は dist/src/cli.js のみ（--help 対応 + bin symlink 経由の isMain 判定修正）で evaluate/generate 等の API は byte 不変。ほか README.ja.md と dist/examples 追加、sourcemap 削除。evigate の pin は package.json:44 の exact 0.1.0 を実確認（2026-08-27、scratchpad/pin-diff）"
+# premise_evidence:            # <- record this at Phase 1 (gate 1), before writing spec.md.
+#                               #    Exactly one of these two shapes -- a single object, never a list:
+#   required: true             # this change's premise needs its real-world existence confirmed
+#   method: code-only          # live | data | code-only ONLY -- no other value (live/data are stronger evidence)
+#   reproduced: true           # boolean -- was it actually confirmed?
+#   evidence: "..."            # a single string (not a list) -- what was checked and how
+# --- or ---
+# premise_evidence:
+#   required: false
+#   reason: "..."              # string -- why this doesn't apply
