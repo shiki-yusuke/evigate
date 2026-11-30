@@ -44,7 +44,7 @@
     "acyclic-eval": "0.1.4",
     "better-sqlite3": "^11.5.0",
     "commander": "^12.1.0",
-    "glob": "^11.0.0",
+    "glob": "^14.0.7",
     "zod": "^3.23.8"
   },
   "devDependencies": {
