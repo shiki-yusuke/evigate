@@ -41,7 +41,7 @@
     "prepublishOnly": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {
-    "acyclic-eval": "0.1.4",
+    "acyclic-eval": "0.2.1",
     "better-sqlite3": "^13.2.0",
     "commander": "^12.1.0",
     "glob": "^14.0.7",
