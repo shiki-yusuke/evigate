@@ -33,6 +33,9 @@ AI coding agents routinely report "tests pass", "lint is clean", "task complete"
 
 ## Quick start
 
+Node.js 22.14.0 or later is required. Use the latest security patch of Node.js 22, 24, or 26. The 22.14.0 floor comes from better-sqlite3 13, which needs Node-API 10. On platforms without a prebuilt better-sqlite3 binary, `npm install` no longer compiles it automatically; follow better-sqlite3's [compilation guide](https://github.com/WiseLibs/better-sqlite3/blob/v13.2.0/docs/compilation.md).
+CI runs `npm ci`, `npm run typecheck`, and `npm test` on all three Node.js release lines.
+
 `evigate` is not published to npm yet — install from a local checkout:
 
 ```bash
@@ -160,6 +163,8 @@ MIT — see [LICENSE](./LICENSE).
 ## 日本語サマリ
 
 `evigate` は、AI コーディングエージェントの「完了しました」「テストが通りました」といった自己申告を、実際に実行されたコマンドやファイル編集などの**実行証拠**と突き合わせて検証するローカル CLI です。
+
+動作には Node.js 22.14.0 以上が必要です。下限の 22.14.0 は、better-sqlite3 13 が Node-API 10 を必要とするためです。ビルド済みバイナリがない環境では `npm install` で自動ビルドされないので、better-sqlite3 の[ビルド手順](https://github.com/WiseLibs/better-sqlite3/blob/v13.2.0/docs/compilation.md)に従ってください。Node.js 22・24・26 のいずれかの最新セキュリティパッチを利用してください。CI では 3 系統それぞれで依存関係のインストール、型チェック、テストを実行します。
 
 セッションの transcript（JSONL）を、改竄されない「イベント」（実際に実行されたコマンド・ファイル編集・指示内容）と、エージェント自身の報告文から抽出した「主張（claim）」の2系統に分離し、決定論的な検出器で両者を突き合わせて `proven`（証明済み）/ `contradicted`（矛盾）/ `unknown`（不明）のいずれかを、理由コード付きで判定します。判定は常に「証拠側から主張側を検証する」一方向で行い、逆方向（主張に合わせて証拠を解釈する）は行いません。
 
