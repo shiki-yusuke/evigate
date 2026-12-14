@@ -8,6 +8,11 @@ updates:
       npm-dependencies:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # @types/node tracks the minimum supported Node line (22.x); majors would
+      # allow APIs that do not exist on the lowest engines version.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
