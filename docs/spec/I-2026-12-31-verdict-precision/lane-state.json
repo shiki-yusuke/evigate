@@ -1,0 +1,64 @@
+{
+  "schema_version": "3.0",
+  "intent_id": "I-2026-12-31-verdict-precision",
+  "tracker_url": null,
+  "pr_url": null,
+  "pr_provenance": null,
+  "owner": "shiki-yusuke",
+  "current_phase": "2_spec",
+  "status": "running",
+  "created_at": "2026-12-31T14:03:45.045Z",
+  "updated_at": "2026-12-31T14:08:21.270Z",
+  "phase_history": [
+    {
+      "phase": "1_intent",
+      "started_at": "2026-12-31T14:03:45.045Z",
+      "result": "completed",
+      "retry_count": 0,
+      "ended_at": "2026-12-31T14:08:21.270Z"
+    },
+    {
+      "phase": "2_spec",
+      "started_at": "2026-12-31T14:08:21.270Z",
+      "result": "in_progress",
+      "retry_count": 0
+    }
+  ],
+  "halt_info": null,
+  "retry_log": [],
+  "effective_risk_log": [
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2026-12-31T14:06:19.765Z"
+    },
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2026-12-31T14:08:21.041Z"
+    },
+    {
+      "gate_id": "phase_advance",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2026-12-31T14:08:21.267Z"
+    }
+  ],
+  "mode_resolution_log": [],
+  "cost_ledger": [],
+  "usage_import_attempts": [],
+  "usage_import_gate_overrides": [],
+  "gate_ruleset_version": "1.0",
+  "gate_snapshots": {
+    "premise_evidence": {
+      "method": "data",
+      "reproduced": true,
+      "recorded_at": "2026-12-31T14:08:21.270Z"
+    }
+  }
+}
