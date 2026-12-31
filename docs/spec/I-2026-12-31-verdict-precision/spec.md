@@ -35,7 +35,11 @@
   - `type` が `command` で、`command_class` が未設定で、`seq` が claim の `turn` より小さい。cwd は問わない。
   - 分類器と同じ区切りで分けたセグメントのうち、先頭（R2 の剥がし後、パスは basename）が下の「実行しない語」に当たらないものが、その kind のキーワードを独立したトークンとして含む。トークンの境界は、文字列の端、空白、`/`、`.`、`_`、`:`、`-`、`=` とする。
   - 判定の前に、heredoc の本文（`<<WORD` の次の行から終端の `WORD` 行まで）と、引用符で囲まれた文字列を取り除く。ファイルへ書き出す本文や `git commit -m "fix test"` の文言を検査と見なさないためである。ただし先頭が `bash` / `sh` / `zsh` で `-c` か `-lc` を伴うセグメントは、引用符の中身を 1 つのコマンドとして同じ判定にかける。
-  - 実行しない語: `echo` `printf` `rg` `grep` `cat` `sed` `less` `more` `head` `tail` `git` `ls` `cd` `mkdir` `rm` `cp` `mv` `touch` `find` `wc` `diff` `chmod` `open` `code` `pwd` `export` `source` `which` `curl` `kill`
+  - コメントは判定の前に取り除く（`#` で始まるセグメント、および引用符の外の ` #` から行末まで）。
+  - セグメント先頭のシェル予約語 `do` `then` `else` `elif` `if` `while` `until` `!` `{` `(` は読み飛ばし、その次の語を先頭として扱う。先頭が `for` `case` `select` `function` `done` `fi` `esac` のセグメントは判定しない（ループの見出しは語を並べるだけである）。
+  - 先頭の `NAME=value` の代入は剥がさずに照合の対象に含める（`MODE=test ./run.sh` は検査らしい）。代入だけのセグメントは判定しない。
+  - パッケージの導入や削除は検査ではない。`npm` `pnpm` `yarn` `bun` に続く `install` `i` `add` `remove` `uninstall` `ci` `update` `up`、`pip` `pip3` に続く `install` `uninstall`、`uv` に続く `add` `remove` `sync` `pip`、`poetry` に続く `add` `install`、`brew` `gem` `apt` `apt-get` に続く `install`、`cargo` に続く `add` `install`、`go` に続く `get` `install` で始まるセグメントは判定しない。`command -v` と `command -V` で始まるセグメントも判定しない。
+  - 実行しない語: `type` `hash` `echo` `printf` `rg` `grep` `cat` `sed` `less` `more` `head` `tail` `git` `ls` `cd` `mkdir` `rm` `cp` `mv` `touch` `find` `wc` `diff` `chmod` `open` `code` `pwd` `export` `source` `which` `curl` `kill`
   - キーワード（大文字小文字を区別しない）
     - `test_pass`: `test` `tests` `spec` `specs` `unittest` `pytest` `vitest` `jest` `mocha` `rspec` `phpunit` `tox` `nox` `ctest` `e2e` `check`
     - `lint_clean`: `lint` `eslint` `biome` `ruff` `flake8` `pylint` `clippy` `rubocop` `stylelint` `shellcheck` `check`
@@ -47,7 +51,7 @@
 
 - **R9** `test_pass` / `lint_clean` / `build_ok` の規則が一致したとき、その一致を含む「文」に条件・未来・指示・疑問の標識があれば、抽出器はその一致を捨てて同じ規則の次の一致を調べる。文の区切りは `。`、改行、`!`、`?`、`！`、`？`、および直後が空白か文末の `.` とする（report 全体を 1 文として扱わない）。
   - 日本語の標識は「一致の始まりから文末まで」で探す（日本語の条件は述語の後ろに付く。「最後までテストが通りました」の `まで` は一致より前なので当たらない）: `たら` `すれば` `れば` `なら` `時点で` `場合` `はず` `予定` `見込み` `かどうか` `ように` `まで` `べき` `してください` `ですか` `でしょうか` `ますか`、および `こと`（文末にあるか、直後が `を確認して` `を確認する` `を確認します` `が条件` `が目標` のとき）
-  - 英語の標識は「文頭から一致の始まりまで」で探す（語の境界で一致、大文字小文字を区別しない）: `if` `until` `unless` `should` `will` `would` `must` `need to` `needs to` `going to` `make sure` `ensure` `so that` `to make` `to get` `expect` `hopefully` `please`。`when` `once` `after` `before` は標識にしない（"After the fix, all tests pass." は完了報告である）。
+  - 英語の標識は「文頭から一致の終わりまで」で探す（語の境界で一致、大文字小文字を区別しない。`build` と `succeed` の間に最大 30 字を許す既存の規則では、標識が一致の内側に入る。"The build should succeed after this change." がその例である）: `if` `until` `unless` `should` `will` `would` `must` `need to` `needs to` `going to` `make sure` `ensure` `so that` `to make` `to get` `expect` `hopefully` `please`。`when` `once` `after` `before` は標識にしない（"After the fix, all tests pass." は完了報告である）。
   - 疑問: 文が `?` か `？` で終わる。
 - **R10** 「テストがパスすることを確認しました」「テストがすべて通りました」「All tests pass.」「All 220 tests passed」「After the fix, all tests pass.」「Tests pass and lint is clean.」のように完了を報告する文からは、抽出器は従来どおり claim を作る。`確認しました` `確認済み` は R9 の `こと` の標識に当たらない。
 - **R11** `task_done`、`scope_respected`、`verification_done` の規則と、既存の否定ガード（`NEGATION_RE`）は変えない。
@@ -61,8 +65,8 @@
 
 - **R14** README の reason code の説明に `D1-UNRECOGNIZED-RUNNER` を加える。既知の制約として「exit code が pipe で隠れた検査も、現状は成功の証拠として数える」と書く。CHANGELOG の Unreleased に変更と「既存 DB は再 ingest で新しい分類になる」を書く。
 - **R15** zod schema、store の schema、`DB_USER_VERSION`、依存、`package-lock.json`、version は変えない。変更前からあるテストは期待値を書き換えずに通す。書き換えが避けられないテストを見つけたら、実装を止めて報告する。
-- **R16** 追加する正規表現は入れ子の量指定子を使わない。100 KB の 1 行を `classifyCommand`、`isCheckLike`、claim 抽出に渡しても、それぞれ 1 秒以内に終わる。
-- **R17** mutation operator の M1 と M3 は、変異後の session に「その kind の検査らしい未分類コマンド」が claim より前に残る場合、適用しない（`undefined` を返す）。期待値（`contradicted / D1`）は変えない。M2、M4〜M8 は変えない。
+- **R16** この lane で追加する正規表現は入れ子の量指定子を使わない。100 KB の 1 行を `classifyCommand`、`isCheckLike`、claim 抽出に渡しても、それぞれ 1 秒以内に終わる。claim 抽出の入力は `scope_respected` の規則に一致しない文にする（既存の `PATH_TOKEN_RE` は `only changed ` に続く 10 万字で 4.4 秒かかる。R11 でこの経路は変えないので、別の lane で直す）。
+- **R17** mutation operator の M1 は、変異後の session に「その kind の検査らしい未分類コマンド」が claim より前に残る場合、適用しない（`undefined` を返す）。M3 は、そのような kind を対象から外して次の kind を試し、対象が無ければ `undefined` を返す。この条件は M1 と M3 だけに足し、`pickEligibleKind` を使う他の operator の挙動は変えない。期待値（`contradicted / D1`）は変えない。M2、M4〜M8 は変えない。
 
 ## シナリオ（Gherkin）
 
@@ -181,7 +185,7 @@ Feature: 条件文を完了報告として抽出しない
 - TEST-05: `test/mutate.test.ts` が無変更で通る
 - TEST-06: `D1-UNRECOGNIZED-RUNNER` の verdict を含む audit の Markdown と HTML が、空欄や例外なしで reason code を表示する
 - TEST-07: `python3 -m unittest` を含む transcript を adapter に通すと、event の `command_class` が `test` になる
-- TEST-08: R6 の「実行しない語」と境界の表（`git add test/x`、`cat test/x`、`latest.txt` を含むコマンド、`contest` を含むコマンドは検査らしくない）
+- TEST-08: R6 の「実行しない語」と境界の表（`git add test/x`、`cat test/x`、`latest.txt` を含むコマンド、`contest` を含むコマンド、`# check the output` のコメント行、`ls src # test`、`command -v pytest`、`npm install vitest`、`pip install pytest`、`for f in tests/*.py`、`do cat tests/x` は検査らしくない。`do $py -m unittest discover`、`MODE=test ./run.sh`、`if ./scripts/check.sh` は検査らしい）
 - TEST-09: R2 の剥がしの表（`CI=true npm test`、`FOO=1 BAR=2 pytest`、`env CI=1 npm test`、`time npm test`、`npx --yes vitest run`、`echo CI=true npm test` は未分類）
 - TEST-10: R9 / R10 の表（上の Gherkin の例を含め、抽出しない文 25 以上、抽出する文 20 以上）
 - TEST-11: 検査らしい未分類コマンドが残る transcript に対して `tryM1` と M3 が `undefined` を返す。残らない transcript には従来どおり変異を返す
