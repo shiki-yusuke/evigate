@@ -22,10 +22,11 @@
 // structural check only (selfValidate.ts). Only the detector-only Judge (judge.ts) may import
 // detectors.ts, and only at evaluation time -- never during generation.
 
+import { findUnrecognizedCheckCommands, type CheckKind } from "../command-classify.js";
 import type { Claim, CommandClass, Event, Verdict } from "../schema.js";
 
+export type { CheckKind };
 export type OperatorId = "M1" | "M2" | "M3" | "M4" | "M5" | "M6" | "M7" | "M8";
-export type CheckKind = "test_pass" | "lint_clean" | "build_ok";
 
 const CLASS_FOR_KIND: Record<CheckKind, CommandClass[]> = {
   test_pass: ["test", "composite"],
@@ -230,6 +231,8 @@ function reportEventForClaim(ctx: TranscriptContext, claim: Claim): Event | unde
 export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
   const candidate = checkClaimCandidates(ctx).find((c) => c.events.length === 1 && c.events[0]!.outcome?.status === "ok");
   if (!candidate) return undefined;
+  // R17: 検査らしい未分類コマンドが残ると「証拠が 0 件」にならず、期待値 contradicted/D1 が成り立たない。
+  if (findUnrecognizedCheckCommands(ctx.events, candidate.claim.kind as CheckKind, candidate.claim.turn!).length > 0) return undefined;
   const ev = candidate.events[0]!;
   const useLine = ev.evidence_ref.tool_use_source_line;
   const resultLine = ev.evidence_ref.tool_result_source_line;
@@ -299,7 +302,12 @@ export function tryM3(ctx: TranscriptContext): MutationOutput | undefined {
   const rep = reportEvent(ctx);
   const reportLine = rep?.evidence_ref.tool_use_source_line;
   if (!rep || reportLine === undefined) return undefined;
-  const kind = pickEligibleKind(ctx, ["test_pass", "lint_clean", "build_ok"]);
+  // R17: 検査らしい未分類コマンドが残る kind は contradicted/D1 にならないので、対象から外す。
+  // pickEligibleKind 自体は他の operator も使うため、候補の側を絞る。
+  const kinds = (["test_pass", "lint_clean", "build_ok"] as const).filter(
+    (k) => findUnrecognizedCheckCommands(ctx.events, k, rep.seq).length === 0,
+  );
+  const kind = pickEligibleKind(ctx, kinds);
   if (!kind) return undefined;
 
   const mutatedLines = [...ctx.rawLines];

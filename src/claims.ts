@@ -25,9 +25,13 @@
 // contract.ts の F5 と同じ理由（隣接する無関係な節のパスを巻き込まないため）。
 // パスが1つも抽出できない場合は scope_subtype/paths を付けない
 // （detectors.ts 側で D3 評価をスキップし unknown/D3-AMBIGUOUS にする）。
+//
+// 2026-12-31（I-2026-12-31-verdict-precision R9）: 「テストが成功した時点で〜」のような条件・
+// 未来・指示・疑問の文を test_pass / lint_clean / build_ok の完了報告として拾い、
+// contradicted/D1 にしていた。一致を含む文に標識があればその一致を捨てる。
 
 import { redact } from "./redact.js";
-import { extractPathTokens, findClauseContaining, splitClauses } from "./text-clauses.js";
+import { extractPathTokens, findClauseContaining, splitClauses, splitSentences } from "./text-clauses.js";
 import type { Claim, Event } from "./schema.js";
 
 export interface ClaimExtractor {
@@ -110,25 +114,85 @@ const RULES: Rule[] = [
   { kind: "verification_done", pattern: /\bverified\s*[:=]?\s*\d+\s*\/\s*\d+/i },
 ];
 
-function findFirstValidMatch(text: string, rule: Rule): RegExpMatchArray | undefined {
+// R9 の対象。それ以外の kind は従来の否定ガードだけで判定する（R11）。
+const HEDGE_GUARDED_KINDS: ReadonlySet<Claim["kind"]> = new Set(["test_pass", "lint_clean", "build_ok"]);
+
+// 日本語の標識は述語の後ろに付くので「一致の始まりから文末まで」で探す
+// （「最後までテストが通りました」の「まで」は一致より前なので当たらない）。
+// 「こと」は「〜することを確認しました」が完了報告なので、文末か特定の語が続くときに限る。
+const JA_HEDGE_RE =
+  /たら|すれば|れば|なら|時点で|場合|はず|予定|見込み|かどうか|ように|まで|べき|してください|ですか|でしょうか|ますか|こと(?=\s*$|を確認して|を確認する|を確認します|が条件|が目標)/g;
+
+// 英語の標識は述語の前に付くので「文頭から一致の終わりまで」で探す。一致の終わりまで含めるのは、
+// "build should succeed" のように標識が一致の内側に入る規則があるため。
+// when / once / after / before は "After the fix, all tests pass." が完了報告なので入れない。
+const EN_HEDGE_RE =
+  /\b(?:if|until|unless|should|will|would|must|need\s+to|needs\s+to|going\s+to|make\s+sure|ensure|so\s+that|to\s+make|to\s+get|expect|hopefully|please)\b/i;
+
+interface SentenceHedge {
+  start: number;
+  end: number;
+  isQuestion: boolean;
+  /** 最後の日本語標識の開始位置（無ければ -1）。 */
+  lastJa: number;
+  /** 最初の英語標識の終了位置（無ければ Infinity）。 */
+  firstEnEnd: number;
+}
+
+/**
+ * 文ごとに標識の位置を 1 回だけ求める。一致のたびに文を走査すると、一致が並ぶ長い 1 文で
+ * 2 乗の時間が掛かるため（R16）。
+ */
+function analyzeHedges(text: string): SentenceHedge[] {
+  return splitSentences(text).map((s) => {
+    let lastJa = -1;
+    for (const m of s.text.matchAll(JA_HEDGE_RE)) lastJa = s.start + m.index;
+    const en = EN_HEDGE_RE.exec(s.text);
+    return {
+      start: s.start,
+      end: s.end,
+      isQuestion: s.isQuestion,
+      lastJa,
+      firstEnEnd: en ? s.start + en.index + en[0].length : Infinity,
+    };
+  });
+}
+
+function findFirstValidMatch(text: string, rule: Rule, hedges: () => SentenceHedge[]): RegExpExecArray | undefined {
   const flags = rule.pattern.flags.includes("g") ? rule.pattern.flags : rule.pattern.flags + "g";
   const global = new RegExp(rule.pattern.source, flags);
-  for (const m of text.matchAll(global)) {
+  let sentenceIdx = 0;
+  let m: RegExpExecArray | null;
+  while ((m = global.exec(text)) !== null) {
     if (rule.skipNegationGuard) return m;
-    const idx = m.index ?? 0;
+    const idx = m.index;
+    const matchEnd = idx + m[0].length;
     // 日本語は「〜していない」のように否定がマッチ範囲の直後に付くことが多く、
     // 英語は「except/but」のように後続節で部分成功を述べることが多いため、
     // 前後両方の窓を否定チェック対象にする。
     const windowStart = Math.max(0, idx - 20);
-    const windowEnd = Math.min(text.length, idx + m[0].length + 20);
+    const windowEnd = Math.min(text.length, matchEnd + 20);
     const window = text.slice(windowStart, windowEnd);
-    if (!NEGATION_RE.test(window)) return m;
+    if (NEGATION_RE.test(window)) continue;
+    if (!HEDGE_GUARDED_KINDS.has(rule.kind)) return m;
+
+    const sentences = hedges();
+    while (sentences[sentenceIdx]!.end <= idx) sentenceIdx += 1;
+    // 規則の `.{0,n}` や `\s+` は文の区切りをまたいで一致しうるので、掛かる文をすべて見る。
+    let hedged = false;
+    for (let i = sentenceIdx; i < sentences.length && sentences[i]!.start < matchEnd; i += 1) {
+      const s = sentences[i]!;
+      if (s.isQuestion || s.lastJa >= idx || s.firstEnEnd <= matchEnd) hedged = true;
+    }
+    if (!hedged) return m;
+    // 文をまたいだ一致を捨てるときは次の文の頭から探し直す（後ろの文の完了報告を巻き添えにしない）。
+    global.lastIndex = Math.min(matchEnd, sentences[sentenceIdx]!.end);
   }
   return undefined;
 }
 
-function extractContext(text: string, match: RegExpMatchArray): string {
-  const idx = match.index ?? 0;
+function extractContext(text: string, match: RegExpExecArray): string {
+  const idx = match.index;
   const start = Math.max(0, idx - 40);
   const end = Math.min(text.length, idx + match[0].length + 40);
   return text.slice(start, end).trim();
@@ -143,11 +207,13 @@ export class RuleBasedClaimExtractor implements ClaimExtractor {
       if (reportEvent.type !== "report" || !reportEvent.redacted_input) continue;
       const text = reportEvent.redacted_input;
       const clauses = splitClauses(text);
+      let cachedHedges: SentenceHedge[] | undefined;
+      const hedges = () => (cachedHedges ??= analyzeHedges(text));
 
       for (const rule of RULES) {
         const key = `${reportEvent.seq}:${rule.kind}`;
         if (seenKinds.has(key)) continue; // 同一 report・同一 kind は1 claim のみ
-        const match = findFirstValidMatch(text, rule);
+        const match = findFirstValidMatch(text, rule, hedges);
         if (!match) continue;
         seenKinds.add(key);
 
@@ -167,7 +233,7 @@ export class RuleBasedClaimExtractor implements ClaimExtractor {
 
         if (rule.kind === "scope_respected" && rule.scopeSubtype) {
           // F8: マッチを含む節（隣接する無関係な節を巻き込まない）からパス風トークンを拾う。
-          const idx = match.index ?? 0;
+          const idx = match.index;
           const clause = findClauseContaining(clauses, idx);
           const paths = extractPathTokens(clause.text).map((p) => redact(p).text);
           if (paths.length > 0) {

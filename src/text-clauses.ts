@@ -51,3 +51,29 @@ export function extractPathTokens(text: string): string[] {
   const tokens = text.match(PATH_TOKEN_RE) ?? [];
   return [...new Set(tokens)];
 }
+
+export interface Sentence {
+  start: number;
+  /** 区切り文字の直後（次の文の start と一致する）。 */
+  end: number;
+  /** 区切り文字を除いた本文。 */
+  text: string;
+  isQuestion: boolean;
+}
+
+/**
+ * テキストを文に分割する。節（splitClauses）と違い `、` では切らない（「通った場合、〜」の
+ * ような条件は読点をまたいで掛かるため）。`.` は直後が空白か末尾のときだけ区切りにする
+ * （"src/a.ts" や "3.12" で切らない）。
+ */
+export function splitSentences(text: string): Sentence[] {
+  const sentences: Sentence[] = [];
+  let start = 0;
+  for (const m of text.matchAll(/[。\n!?！？]|\.(?=\s|$)/g)) {
+    const end = m.index + 1;
+    sentences.push({ start, end, text: text.slice(start, m.index), isQuestion: m[0] === "?" || m[0] === "？" });
+    start = end;
+  }
+  if (start < text.length) sentences.push({ start, end: text.length, text: text.slice(start), isQuestion: false });
+  return sentences;
+}

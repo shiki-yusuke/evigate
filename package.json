@@ -31,7 +31,9 @@
     "evigate": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "fixtures/command-classes.json",
+    "fixtures/redact-dictionary.default.json"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

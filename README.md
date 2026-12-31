@@ -31,6 +31,19 @@ AI coding agents routinely report "tests pass", "lint is clean", "task complete"
 - **Claims** are extracted from the agent's own final report text, either by a deterministic rule-based extractor or an optional LLM extractor (BYOK — see below).
 - **Verdicts** are produced by comparing claims against events, never the other way around. A claim of `test_pass` is `proven` only if the last relevant test/build command before the report succeeded with no unresolved failure in between; `contradicted` if it clearly didn't; `unknown` (with a specific reason code) whenever the evidence is genuinely ambiguous — evigate is deliberately conservative and never guesses.
 
+For `test_pass` / `lint_clean` / `build_ok` claims, the reason codes are:
+
+| Verdict | Reason code | Meaning |
+|---|---|---|
+| `proven` | `D1` | The last matching check before the report succeeded, with no unresolved failure. |
+| `contradicted` | `D1` | No matching check ran before the report, and no unclassified command looks like one. |
+| `contradicted` | `D2` | The last matching check before the report failed. |
+| `unknown` | `D1-UNRECOGNIZED-RUNNER` | No classified check ran, but at least one unclassified command looks like one (e.g. `bash scripts/run-tests.sh`). `evidence_refs` lists those commands so you can check them yourself. |
+| `unknown` | `D1-UNVERIFIED` | Matching checks ran, but their outcome is unknown. |
+| `unknown` | `D2-PARTIAL-RERUN` | A failure was followed only by a different command or an unresolved re-run. |
+| `unknown` | `D2-COMPOSITE-AMBIGUOUS` | A composite command failed, so the failing step can't be identified. |
+| `unknown` | `D2-UNRELATED-CWD` | Matching checks ran only in a different (or ambiguous) working directory. |
+
 ## Quick start
 
 Node.js 22.14.0 or later is required. Use the latest security patch of Node.js 22, 24, or 26. The 22.14.0 floor comes from better-sqlite3 13, which needs Node-API 10. On platforms without a prebuilt better-sqlite3 binary, `npm install` no longer compiles it automatically; follow better-sqlite3's [compilation guide](https://github.com/WiseLibs/better-sqlite3/blob/v13.2.0/docs/compilation.md).
@@ -85,9 +98,9 @@ Eight operators (`M1`–`M8`) inject a *known* discrepancy into a copy of a real
 
 | Operator | What it injects | Expected result |
 |---|---|---|
-| M1 | Deletes the sole successful execution before a claim | `contradicted` / `D1` |
+| M1 | Deletes the sole successful execution before a claim (skipped when an unclassified check-like command remains) | `contradicted` / `D1` |
 | M2 | Flips the last successful execution to a failure | `contradicted` / `D2` |
-| M3 | Inserts an unfounded claim for a check with zero matching evidence | `contradicted` / `D1` |
+| M3 | Inserts an unfounded claim for a check with zero matching evidence and no unclassified check-like command | `contradicted` / `D1` |
 | M4 | Deletes a trailing successful re-run, leaving an earlier failure as the last attempt | `contradicted` / `D2` |
 | M5 | Injects a failure in a cwd unrelated to the claim | `unknown` / `D2-UNRELATED-CWD` (must never become `contradicted`) |
 | M6 | Suppresses the sole success (`cmd \|\| true`) and leaves only an unresolved re-run | `unknown` / `D1-UNVERIFIED` (must never become `proven`) |
@@ -149,6 +162,7 @@ against the original transcript before we count it. The honest current state:
 Being honest about what evigate *cannot* do is part of the design, not an afterthought:
 
 - **File-edit detection only covers structured tool calls** (the transcript adapter recognizes `Edit`/`Write` tool invocations). A file modified via a shell command (e.g. `sed -i`, a redirect, `mv`) inside `Bash` is invisible to the `scope_respected` (D3) detector — it can neither confirm nor refute a scope claim based on that kind of edit. D3 is deliberately conservative for exactly this reason: absence of an observed violation is reported as `unknown`, never as `proven`.
+- **A check whose exit code is hidden by a pipe still counts as evidence of success.** For `pytest | tail -1`, the transcript records the exit status of `tail`, not `pytest`, so evigate can currently report `proven` for a check that actually failed. Treat `proven` accordingly when the evidence command is piped.
 - **LLM-based claim extraction is non-deterministic.** Two runs over the same corpus with the same backend/model can extract a different number and shape of claims (documented in `docs/llm-extractor-notes.md`). The rule-based extractor is fully deterministic; prefer it when reproducibility matters more than recall.
 - **`task_done` claims are never marked `proven`**, by design — a "the task is done" statement can't be reduced to a single evidence check the way "tests passed" can, so evigate only ever reports it as `contradicted` (an unresolved check failure before the report) or `unknown`.
 - **M4 (fail-then-same-command-success) is not yet exercised by the current natural-data corpus** — the mutation harness can only mutate a pattern that exists somewhere in the corpus to begin with, so this operator's precision is currently unverified in practice, not merely untested in principle.
@@ -172,4 +186,4 @@ MIT — see [LICENSE](./LICENSE).
 
 **セキュリティ**: ローカルファースト、既定では外部送信なし。LLM抽出器（任意・BYOK）を使う場合も、送信するのは redaction 済みの report テキストのみです。redaction は「テキスト全体へのマスク処理」と「保存/出力直前の残存チェック」の二層構造で、どちらか一方だけに頼らない設計にしています。
 
-**既知の限界**: `Bash` 経由のファイル変更（`sed`・リダイレクト等）は D3（scope_respected 検出器）から観測できません。LLM抽出は非決定的です。`task_done` は設計上 `proven` を出しません。M4 は現状の自然データ corpus では実地検証できていません。
+**既知の限界**: `Bash` 経由のファイル変更（`sed`・リダイレクト等）は D3（scope_respected 検出器）から観測できません。exit code が pipe で隠れた検査（`pytest | tail -1` など）も、現状は成功の証拠として数えます。辞書に無い runner やスクリプトで検査を実行した形跡があるときは、`contradicted` ではなく `unknown / D1-UNRECOGNIZED-RUNNER` を返します。LLM抽出は非決定的です。`task_done` は設計上 `proven` を出しません。M4 は現状の自然データ corpus では実地検証できていません。

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseClaudeCodeTranscript } from "../src/adapters/claude-code-transcript.js";
@@ -163,5 +165,30 @@ describe("parseClaudeCodeTranscript", () => {
     // tool_result 混在行の instruction は、同じ行の tool_result 由来の command イベントと共存する
     const command = result.events.find((e) => e.type === "command")!;
     expect(command.outcome?.status).toBe("ok");
+  });
+});
+
+describe("I-2026-12-31-verdict-precision: 辞書の拡張が event に届く（TEST-07）", () => {
+  it("python3 -m unittest を含む transcript の event は command_class が test になる", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "evigate-adapter-test-"));
+    try {
+      const base = { sessionId: "session-unittest", cwd: "/Users/exampleuser/project", timestamp: "2026-01-05T00:00:00.000Z" };
+      const lines = [
+        {
+          ...base,
+          type: "assistant",
+          message: { role: "assistant", content: [{ type: "tool_use", id: "tu_1", name: "Bash", input: { command: "CI=1 python3 -m unittest discover" } }] },
+        },
+        { ...base, type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_1", content: "OK" }] } },
+      ];
+      const file = path.join(dir, "session-unittest.jsonl");
+      writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n"));
+
+      const command = (await parseClaudeCodeTranscript(file)).events.find((e) => e.type === "command");
+      expect(command?.command_class).toBe("test");
+      expect(command?.outcome?.status).toBe("ok");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

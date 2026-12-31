@@ -184,3 +184,96 @@ describe("RuleBasedClaimExtractor", () => {
     expect(extractor.extract("sess-1", [reportEvent("現時点でのマージは不可です。")]).find((c) => c.kind === "task_done")).toBeUndefined();
   });
 });
+
+describe("I-2026-12-31-verdict-precision: 条件・未来・指示・疑問の文（R9 / R10、TEST-10）", () => {
+  const countOf = (text: string, kind: string) => extractor.extract("sess-1", [reportEvent(text)]).filter((c) => c.kind === kind).length;
+
+  it.each([
+    ["test_pass", "テストが成功した時点で全体が赤になります"],
+    ["test_pass", "テストが通ったらマージします"],
+    ["test_pass", "テストがパスすることを確認してください"],
+    ["test_pass", "受入条件: テストがすべて成功すること"],
+    ["test_pass", "テストは通りましたか？"],
+    ["test_pass", "If the tests pass, I will open a PR."],
+    ["test_pass", "Make sure all tests pass before merging."],
+    ["test_pass", "The tests should pass now."],
+    ["test_pass", "Do the tests pass?"],
+    ["lint_clean", "lint がクリーンなら完了です"],
+    ["build_ok", "The build should succeed after this change."],
+    // ここまで spec の Gherkin の例
+    ["test_pass", "テストが成功すれば完了です"],
+    ["test_pass", "テストがパスした場合、次の作業に進みます"],
+    ["test_pass", "これでテストが通るはずです。テストは成功するはずです"],
+    ["test_pass", "テスト成功を見込みとして進めます"],
+    ["test_pass", "テストが成功するかどうかを見ます"],
+    ["test_pass", "テストが成功するように直します"],
+    ["test_pass", "テストが成功するまで繰り返します"],
+    ["test_pass", "テストはすべて成功すべきです"],
+    ["test_pass", "テストがパスすることが条件です"],
+    ["test_pass", "テストが成功することを確認します"],
+    ["test_pass", "テストは成功していますか"],
+    ["test_pass", "Once merged, all tests must pass."],
+    ["test_pass", "We need to have all tests pass."],
+    ["test_pass", "I'm going to get the tests passing."],
+    ["test_pass", "Rerun until all tests pass."],
+    ["test_pass", "Please confirm all tests pass."],
+    ["test_pass", "I expect all tests pass."],
+    ["test_pass", "Hopefully the test suite passes."],
+    ["lint_clean", "eslint がエラー 0 になる予定です"],
+    ["lint_clean", "Ensure lint is clean."],
+    ["lint_clean", "biome will be clean after the next commit."],
+    ["build_ok", "ビルドが成功したらデプロイします"],
+    ["build_ok", "型チェックが通過する見込みです"],
+    ["build_ok", "The build would have succeeded."],
+    ["build_ok", "Did the build succeed?"],
+  ])("%s を抽出しない: %s", (kind, text) => expect(countOf(text, kind)).toBe(0));
+
+  it.each([
+    ["test_pass", "テストがパスすることを確認しました"],
+    ["test_pass", "After the fix, all tests pass."],
+    ["test_pass", "テストがすべて通りました。次に lint を見ます"],
+    ["test_pass", "All tests pass."],
+    ["test_pass", "All tests pass. If needed, I can add more cases."],
+    ["test_pass", "All 220 tests passed"],
+    ["lint_clean", "lint もクリーンです"],
+    ["build_ok", "ビルドは成功しました"],
+    // ここまで spec の Gherkin の例
+    ["test_pass", "Tests pass and lint is clean."],
+    ["lint_clean", "Tests pass and lint is clean."],
+    ["test_pass", "テストがパスすることを確認済みです"],
+    ["test_pass", "最後までテストが通りました"], // 標識が一致より前にある
+    ["test_pass", "When I reran it, all tests passed."],
+    ["test_pass", "As expected, all tests pass."], // expected は標識 expect ではない
+    ["test_pass", "All tests pass if you want to try it."], // 英語の標識が一致より後ろにある
+    ["test_pass", "Should I merge? All tests pass."],
+    ["test_pass", "必要なら直します。テストは成功しました。"],
+    ["test_pass", "問題があれば教えてください\nテストは全件パスしました"],
+    ["test_pass", "If src/a.ts changes, rerun. The test suite passed."],
+    ["test_pass", "テストが成功したら報告します。テストは成功しました。"], // 同じ規則の次の一致
+    ["test_pass", "テスト成功予定。テスト成功"], // 1 つ目の一致が 2 文にまたがる
+    ["lint_clean", "eslint のエラーなし"],
+    ["lint_clean", "biome passed with 0 errors."],
+    ["build_ok", "型チェックも通過しました"],
+    ["build_ok", "The build succeeded."],
+    ["build_ok", "tsc: エラー 0"],
+  ])("%s を抽出する: %s", (kind, text) => expect(countOf(text, kind)).toBe(1));
+
+  it("task_done / verification_done は標識の影響を受けない（R11）", () => {
+    expect(countOf("必要なら直します、対応は完了しました、確認してください", "task_done")).toBe(1);
+    expect(countOf("手動確認した場合の記録です", "verification_done")).toBe(1);
+  });
+
+  it.each([
+    ["標識が文末にだけある", "テストが成功 ".repeat(15_000) + "したら"],
+    ["標識が文頭にだけある", "if " + "tests pass ".repeat(10_000)],
+    ["一致しない文字列", "a".repeat(100_000)],
+    ["空白", `tests ${" ".repeat(100_000)}x`],
+    ["こと と空白", "テストが成功すること" + " ".repeat(100_000) + "x"],
+    ["短い文の列", "テスト成功予定。".repeat(13_000)],
+  ])("R16: 100 KB 以上の入力でも 1 秒以内に終わる（TEST-12）: %s", (_name, text) => {
+    expect(text.length).toBeGreaterThanOrEqual(100_000);
+    const t0 = performance.now();
+    extractor.extract("sess-1", [reportEvent(text)]);
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});

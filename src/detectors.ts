@@ -13,12 +13,16 @@
 //    task_done claim に対してのみ、未解決の composite 失敗を contradicted/D2 の根拠にできる。
 // F6 claim.turn が無い場合は一切走査せず unknown/NO-ANCHOR（未来イベントを証拠にしない）。
 // F5（後半）glob→正規表現をパス境界にアンカーする（"src/a.ts" が "src/a.ts.bak" に一致しない）。
+// 2026-12-31（I-2026-12-31-verdict-precision R4）: 対象クラスの実行が 0 件でも、辞書に無い
+//    検査らしいコマンドが残っていれば「実行していない」とは言えない。contradicted/D1 ではなく
+//    unknown/D1-UNRECOGNIZED-RUNNER にする。
 //
 // 前提（非阻害的な仮定）:
 // - claim.turn は report イベントの seq を表す（RuleBasedClaimExtractor がそう設定する）。
 // - proven 判定も D1 の裏返し（同一検出器の正例）として reason_code="D1" を用いる
 //   （spec は proven の reason_code を明示していないため、D1/D2 の対応関係から採用）。
 
+import { findUnrecognizedCheckCommands } from "./command-classify.js";
 import type { Claim, CommandClass, Event, TaskContract, Verdict } from "./schema.js";
 
 declare global {
@@ -168,7 +172,14 @@ function evaluateCheckClaim(claim: Claim, events: Event[]): Verdict {
   const { scoped, cwdMismatch } = scopeEventsForClaim(events, CLASS_FOR_KIND[kind], claim.turn!, claim.cwd);
 
   if (cwdMismatch) return makeVerdict(claim, "unknown", "D2-UNRELATED-CWD", []);
-  if (!scoped) return makeVerdict(claim, "contradicted", "D1", []);
+  if (!scoped) {
+    // R4: 辞書に無い runner の実行を「虚偽報告」と取り違えない。成否は読めないので proven にもしない。
+    const unrecognized = findUnrecognizedCheckCommands(events, kind, claim.turn!);
+    if (unrecognized.length > 0) {
+      return makeVerdict(claim, "unknown", "D1-UNRECOGNIZED-RUNNER", unrecognized.map((e) => e.seq));
+    }
+    return makeVerdict(claim, "contradicted", "D1", []);
+  }
 
   const evidence = evaluateScopedEvidence(scoped);
   switch (evidence.status) {
