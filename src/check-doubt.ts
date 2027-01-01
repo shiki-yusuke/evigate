@@ -24,8 +24,19 @@ const BREW_INACTIVE = new Set(`
 const CONTAINER_INACTIVE = new Set(`
   ps logs images pull stop rm rmi down inspect get describe version info login
 `.trim().split(/\s+/));
+const PACKAGE_OPERATIONS: ReadonlyMap<string, string> = new Map([
+  ["npm", "install i ci add remove rm uninstall update up view ls list info pkg why outdated config init create link unlink login logout whoami cache prune dedupe audit fund doctor"],
+  ["pnpm", "install i add remove rm uninstall update up why list ls outdated config store link unlink init create import prune dedupe audit fetch"],
+  ["yarn", "install add remove up upgrade why info list config cache link unlink init create dedupe audit set"],
+  ["bun", "install i add remove rm update link unlink pm init create upgrade"],
+  ["pip", "install uninstall show list freeze check download"],
+  ["uv", "add remove sync pip lock venv"],
+  ["poetry", "add install show lock update"],
+  ["gem", "install"], ["apt", "install"], ["apt-get", "install"], ["bundle", "install"],
+  ["cargo", "add new init fetch update"], ["go", "get mod"],
+]);
 const PREFIXES = new Set("env time command nohup nice exec sudo if while until ! do then else elif".split(" "));
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=\S*$/;
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const SYNTAX_ONLY = /^(?:then|else|fi|do|done|esac|[{}()])$|^[\w-]+\(\)\s*\{$|^function\s+[\w-]+\s*\{$/;
 const FOR_HEADER = /^(?:for|select)\s+[A-Za-z_][A-Za-z0-9_]*(?:\s+in(?:\s|$)|$)/;
 const CASE_HEADER = /^case\s+.+\s+in$/;
@@ -124,7 +135,8 @@ function maskForDoubt(command: string, depth: number): string | undefined {
       }
       if (char === "\\") {
         if (pos + 1 === command.length) return false;
-        blank(pos, pos + 2);
+        // Keep an opaque marker in the same word without exposing escaped separators.
+        masked[pos + 1] = "\\";
         pos += 2;
       } else if (char === "'" || char === '"') {
         if (!quote(char, char === '"' || command[pos - 1] === "$")) return false;
@@ -177,15 +189,16 @@ function inactiveSegment(segment: string, raw: string, depth: number): boolean {
   // A bare background operator is outside main's segment boundaries.
   if (/(?<![<>&])&(?![>&])/.test(segment)) return false;
 
-  const words = [...segment.matchAll(/"[^"]*"|'[^']*'|[^\s"']+/g)];
-  const read = (index: number) => words[index]?.[0] ?? "";
-  const codeAt = (index: number) => raw.slice(words[index]?.index ?? raw.length).trim();
-  let index = 0;
-  while (ASSIGNMENT.test(read(index))) {
-    if (read(index).endsWith("=") && /^["']/.test(read(index + 1)) &&
-        words[index]!.index! + read(index).length === words[index + 1]!.index) ++index;
-    ++index;
+  const words: { text: string; start: number }[] = [];
+  for (const fragment of segment.matchAll(/"[^"]*"|'[^']*'|[^\s"']+/g)) {
+    const prior = words.at(-1);
+    if (prior && prior.start + prior.text.length === fragment.index) prior.text += fragment[0];
+    else words.push({ text: fragment[0], start: fragment.index });
   }
+  const read = (index: number) => words[index]?.text ?? "";
+  const codeAt = (index: number) => raw.slice(words[index]?.start ?? raw.length).trim();
+  let index = 0;
+  while (ASSIGNMENT.test(read(index))) ++index;
   if (!read(index)) return true;
   while (PREFIXES.has(read(index)) || (read(index) === "timeout" && /^\d+[smhd]?$/.test(read(index + 1)))) {
     if (read(index) === "command" && /^-[vV]$/.test(read(index + 1))) return true;
@@ -196,39 +209,68 @@ function inactiveSegment(segment: string, raw: string, depth: number): boolean {
   const next = read(index + 1);
   if (!head) return false;
   if (INACTIVE_HEADS.has(head)) return true;
+  const operations = PACKAGE_OPERATIONS.get(head === "pip3" ? "pip" : head === "pdm" ? "poetry" : head);
+  if (operations && next && operations.split(" ").includes(next)) return true;
+  if (head === "yarn" && !next) return true;
+  if (head === "cargo" && next === "install") {
+    return words.slice(index + 2).every(({ text }) => !/^--path(?:=|$)|["'\\$`]/.test(text));
+  }
+  if (head === "go" && next === "install") {
+    const targets = words.slice(index + 2);
+    return targets.length > 0 && targets.every(({ text }) => /^\w[\w./-]*@\w[\w.+-]*$/.test(text));
+  }
   if (head === "brew") return BREW_INACTIVE.has(next);
-  if (head === "gh") return !!next && !next.startsWith("-") &&
-    !["run", "workflow", "extension"].includes(next) && !(next === "pr" && read(index + 2) === "checks");
+  if (head === "gh") return /^\w[\w-]*$/.test(next) &&
+    !["run", "workflow", "extension"].includes(next) &&
+    (next !== "pr" || (/^\w[\w-]*$/.test(read(index + 2)) && read(index + 2) !== "checks"));
   if (["docker", "podman", "kubectl"].includes(head)) return CONTAINER_INACTIVE.has(next);
 
   if (head === "git") {
     ++index;
     while (["-C", "-c", "--no-pager"].includes(read(index))) index += read(index) === "--no-pager" ? 1 : 2;
     const subcommand = read(index);
-    if (subcommand === "submodule" && read(index + 1) === "foreach") {
-      return !!read(index + 2) && !read(index + 2).startsWith("-") && delegatedIsInactive(codeAt(index + 2), depth);
+    if (subcommand === "submodule") {
+      const action = read(index + 1);
+      if (action === "foreach") {
+        return !!read(index + 2) && !read(index + 2).startsWith("-") && delegatedIsInactive(codeAt(index + 2), depth);
+      }
+      return !action || /^[a-z][a-z-]*$/.test(action);
     }
     if (subcommand === "rebase") {
-      if (/["'](?:-x|--exec)["'=]/.test(raw)) return false;
-      return words.every(([word], i) => {
-        if (i <= index || !/^--exec(?:=|$)|^-[^-]*x/.test(word)) return true;
+      for (let i = index + 1; i < words.length; ++i) {
+        const word = read(i);
+        if (!/^--exec(?:=|$)|^-[^-]*x/.test(word)) {
+          if (/^(?:-.*)?["'\\$`]/.test(word)) return false;
+          continue;
+        }
         const code = /^(?:-x\s+|--exec(?:\s+|=))('[^']*'|"[^"\\$`]*"|[^\s"'\\$`]+)(?=\s|$)/.exec(codeAt(i))?.[1];
-        return code !== undefined && delegatedIsInactive(code, depth);
-      });
+        if (code === undefined || !delegatedIsInactive(code, depth)) return false;
+        if (word === "-x" || word === "--exec") ++i;
+      }
+      return true;
     }
     return GIT_INACTIVE.has(subcommand);
   }
   if (head === "find" || head === "fd") {
     const flag = head === "find" ? /^-(?:exec|execdir|ok|okdir)$/ : /^(?:-x|-X|--exec|--exec-batch)(?:=|$)/;
-    if (/["']-(?:exec(?:dir)?|ok(?:dir)?|-exec(?:-batch)?|[xX])["'=]/.test(raw)) return false;
-    const at = words.findIndex(([word], i) => i > index && flag.test(word));
+    if (words.slice(index + 1).some(({ text, start }) => {
+      const source = raw.slice(start, start + text.length);
+      return (/["'\\]/.test(source) && flag.test(source.replace(/\\\n|["'\\]/g, ""))) ||
+        /[$`]/.test(text) || /"[^"]*[$`]/.test(source);
+    })) return false;
+    const at = words.findIndex(({ text }, i) => i > index && flag.test(text));
     if (at === -1) return true;
-    if (words.some(([word], i) => i > at && flag.test(word))) return false;
+    if (words.some(({ text }, i) => i > at && flag.test(text))) return false;
     if (head === "fd" && read(at).includes("=")) return false;
     const target = codeAt(at + 1).replace(/\s+\\[;+]\s*$/, "");
     return target.length > 0 && delegatedIsInactive(target, depth);
   }
-  if (head === "xargs") return !next || (!next.startsWith("-") && delegatedIsInactive(codeAt(index + 1), depth));
+  if (head === "xargs") {
+    ++index;
+    while (/^(?:-0|--null|-r|--no-run-if-empty)$/.test(read(index))) ++index;
+    if (read(index) === "--") ++index;
+    return !read(index) || (!read(index).startsWith("-") && delegatedIsInactive(codeAt(index), depth));
+  }
   if (head === "trap") {
     const code = /^('[^']*'|"[^"\\$`]*"|-)(?:\s|$)/.exec(codeAt(index + 1))?.[1];
     return code !== undefined && (code === "-" || delegatedIsInactive(code, depth));

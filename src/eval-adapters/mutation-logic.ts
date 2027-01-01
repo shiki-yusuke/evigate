@@ -337,7 +337,7 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     const last = events[events.length - 1]!;
     const secondLast = events[events.length - 2]!;
     if (last.outcome?.status !== "ok") continue;
-    if (secondLast.outcome?.status !== "error") continue;
+    if (secondLast.outcome?.status !== "error" || secondLast.command_class === "composite") continue;
     const useLine = last.evidence_ref.tool_use_source_line;
     const resultLine = last.evidence_ref.tool_result_source_line;
     if (useLine === undefined) continue;

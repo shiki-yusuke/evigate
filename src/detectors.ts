@@ -112,10 +112,9 @@ interface ScopeResult {
 
 function compositeApplies(event: Event, classes: CommandClass[]): boolean {
   const command = event.redacted_input;
-  if (event.command_class !== "composite" || !command || command.includes("[REDACTED")) return true;
+  if (event.command_class !== "composite" || event.outcome?.status !== "ok" || !command || command.includes("[REDACTED")) return true;
   const { classes: members, preflight } = classifyCommandClasses(command);
-  if (preflight || members.size < 2 || [...members].some((member) => classes.includes(member))) return true;
-  return event.outcome?.status === "error" && mayHaveRunCheck(command);
+  return preflight || members.size < 2 || [...members].some((member) => classes.includes(member));
 }
 
 /**

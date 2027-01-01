@@ -2150,6 +2150,15 @@
     {"id":"high-01-or-suppressed","commands":[["npm test","ok"],["git status || true; npm test","error"]],"main":[["proven","D1",[1]],["contradicted","D1",[]],["contradicted","D1",[]]]},
     {"id":"high-01-comment-suppressed","commands":[["npm test","ok"],["npm test # || true","error"]],"main":[["proven","D1",[1]],["contradicted","D1",[]],["contradicted","D1",[]]]},
     {"id":"pending-01-quoted-mask","commands":[["npm test","ok"],["echo \"KEY=$KEY\" && npm test","error"]],"main":[["contradicted","D2",[1,2]],["contradicted","D1",[]],["contradicted","D1",[]]]},
-    {"id":"pending-02-masked-composite","commands":[["npm test","ok"],["export TOKEN=x&&flake8&&pyright","error"]],"main":[["proven","D1",[1]],["contradicted","D1",[]],["contradicted","D1",[]]]}
+    {"id":"pending-02-masked-composite","commands":[["npm test","ok"],["export TOKEN=x&&flake8&&pyright","error"]],"main":[["proven","D1",[1]],["contradicted","D1",[]],["contradicted","D1",[]]]},
+    {"id":"r4d major 1: assignment value","commands":[["eslint=./tox npm run lint","ok"]],"main":[["contradicted","D1",[]],["proven","D1",[1]],["contradicted","D1",[]]]},
+    {"id":"r4d major 2: closing parenthesis","commands":[["go test","ok"],["(cd app && go test)","error"]],"main":[["contradicted","D1",[]],["contradicted","D1",[]],["contradicted","D1",[]]]},
+    {"id":"r4d major 3: submodule option","commands":[["npm test","ok"],["npm run lint && npm run build && git submodule --quiet foreach \"npm test\"","error"]],"main":[["unknown","D2-COMPOSITE-AMBIGUOUS",[1,2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]]]},
+    {"id":"r4d major 3: submodule option with no prior success","commands":[["npm run lint && npm run build && git submodule --quiet foreach \"npm test\"","error"]],"main":[["unknown","D2-COMPOSITE-AMBIGUOUS",[1]],["unknown","D2-COMPOSITE-AMBIGUOUS",[1]],["unknown","D2-COMPOSITE-AMBIGUOUS",[1]]]},
+    {"id":"r4d major 4: split find flag","commands":[["npm test","ok"],["npm run lint && npm run build && find . -ex\"ec\" ./run-tests {} +","error"]],"main":[["unknown","D2-COMPOSITE-AMBIGUOUS",[1,2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]]]},
+    {"id":"r4d major 4: quoted submodule action","commands":[["npm test","ok"],["npm run lint && npm run build && git submodule \"foreach\" \"npm test\"","error"]],"main":[["unknown","D2-COMPOSITE-AMBIGUOUS",[1,2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]]]},
+    {"id":"r4d major 4: quoted gh action","commands":[["npm test","ok"],["npm run lint && npm run build && gh \"run\" watch --exit-status","error"]],"main":[["unknown","D2-COMPOSITE-AMBIGUOUS",[1,2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]]]},
+    {"id":"r4d major 5: escaped runner","commands":[["npm test","ok"],["npm run lint && npm run build && \\ctest --output-on-failure","error"]],"main":[["unknown","D2-COMPOSITE-AMBIGUOUS",[1,2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]],["unknown","D2-COMPOSITE-AMBIGUOUS",[2]]]},
+    {"id":"r4d high 6: mixed failure before rerun","commands":[["pytest","ok"],["ruff check && mypy","error"],["npm test","ok"]],"main":[["proven","D1",[1,3]],["contradicted","D1",[]],["contradicted","D1",[]]]}
   ]
 }

@@ -110,86 +110,7 @@ const RULES: Rule[] = [
   { kind: "verification_done", pattern: /\bverified\s*[:=]?\s*\d+\s*\/\s*\d+/i },
 ];
 
-const SENTENCE_END = /[。！？\n]|[.!?](?=$|[\s"'”’」』）)\]】])/g;
-const CLAUSE_END = /[、，,;；:：]/g;
-const CHECK_REPORT = /(?:パス|通過|成功)(?:しました|です)|通りました|\b(?:passed|succeeded|is green|no errors)\b/gi;
-const CHECK_HEADING = /^\s*(?:Goal|TODO|Acceptance criteria|受入条件|完了条件|目標)\s*[:：]/i;
-const DIRECTIVE = /^\s*(?:[-*+]\s+|\d+[.)]\s+|)(?:please\s+|)(?:make sure|ensure|verify that|confirm that|check that|check whether)\b/i;
-const CONDITIONAL_JA = /^(?:す|する|した|し|った|り)?(?:れば|なら|場合|時点で)/;
-const CROSSED_CONDITIONAL_JA = /(?:通ったら|通れば|(?:成功|パス|通過)(?:したら|すれば|するなら|(?:した)?(?:場合|時点で)))(?=[、，,;；:：])/;
-const NON_REPORT_JA = /^(?:する|した|している|しました|します|なる|になる|となる|したの|するの|することを|り|ました|ます|です|である|で|の)?\s*(?:かどうか|か(?:を)?確認|はず|予定|見込み|でしょう|だろう|してください|ように\s*(?:する|して|お願い))/;
-const MODAL_EN = /\b(?:should|will|would|must|needs? to|going to)\b|['’]ll\b/i;
-
-function firstAtOrAfter(positions: number[], offset: number): number {
-  let low = 0;
-  let high = positions.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (positions[middle]! < offset) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
-
-/** Index the markers once, so a report with many discarded matches stays bounded. */
-function checkMatchFilter(text: string): (match: RegExpMatchArray) => boolean {
-  // Keep offsets into the original text and ignore punctuation inside code and URLs.
-  const prose = text.replace(/```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s<>"'`]+/g, (token) => " ".repeat(token.length));
-  const sentenceEnds = [...prose.matchAll(SENTENCE_END)].map((m) => m.index! + 1);
-  const sentenceStarts = [0, ...sentenceEnds];
-  const sentences = sentenceStarts.map((start, index) => {
-    const sentence = prose.slice(start, sentenceEnds[index] ?? prose.length);
-    return { heading: CHECK_HEADING.test(sentence), directive: DIRECTIVE.test(sentence) };
-  });
-  const clauseEnds = [...prose.matchAll(CLAUSE_END)].map((m) => m.index! + 1);
-  const conjunctions = [...prose.matchAll(/\b(?:and|but)\b/gi)].map((m) => m.index!);
-  const conditions = [...prose.matchAll(/\b(?:if|unless|whether|until)\b/gi)].map((m) => m.index!);
-  const reports = [...prose.matchAll(CHECK_REPORT)].map((m) => m.index!);
-  const words = [...prose.matchAll(/[a-z0-9]+(?:['’][a-z]+|)/gi)];
-  const wordStarts = words.map((m) => m.index!);
-
-  return (match) => {
-    const start = match.index!;
-    const end = start + match[0].length;
-    const sentenceIndex = firstAtOrAfter(sentenceEnds, start + 1);
-    const sentenceStart = sentenceStarts[sentenceIndex]!;
-    const sentenceEnd = sentenceEnds[sentenceIndex] ?? text.length;
-    if (end > sentenceEnd || !prose.slice(end - 1, end).trim()) return false;
-
-    const english = /\b[a-z]+$/i.exec(match[0]);
-    // A greedy main rule can end at a second predicate across a comma.
-    const crossed = CROSSED_CONDITIONAL_JA.exec(match[0]);
-    const predicate = crossed ? start + crossed.index + crossed[0].length - 1 : english ? end - english[0].length : end - 1;
-    const clauseIndex = firstAtOrAfter(clauseEnds, predicate + 1);
-    const clauseStart = Math.max(sentenceStart, clauseEnds[clauseIndex - 1] ?? 0);
-    const clauseEnd = Math.min(sentenceEnd, (clauseEnds[clauseIndex] ?? (text.length + 1)) - 1);
-    const nextConjunction = conjunctions[firstAtOrAfter(conjunctions, end)];
-    const nextClause = Math.min(clauseEnd + 1, nextConjunction === undefined ? Infinity : nextConjunction + 1);
-    const nextReport = reports[firstAtOrAfter(reports, nextClause)];
-    if (nextReport !== undefined && nextReport < sentenceEnd) return false;
-
-    const { heading, directive } = sentences[sentenceIndex]!;
-    if (heading || crossed) return true;
-    const question = clauseEnd === sentenceEnd && /[?？]/.test(prose[sentenceEnd - 1] ?? "");
-    if (!english) {
-      const suffix = prose.slice(end, clauseEnd);
-      return question || (clauseEnd === sentenceEnd && suffix.endsWith("か。")) ||
-        (match[0].endsWith("た") && suffix.startsWith("ら")) ||
-        CONDITIONAL_JA.test(suffix) || NON_REPORT_JA.test(suffix);
-    }
-
-    if (question || (directive && clauseStart === sentenceStart)) return true;
-    const condition = conditions[firstAtOrAfter(conditions, predicate) - 1];
-    const conjunction = conjunctions[firstAtOrAfter(conjunctions, predicate) - 1];
-    if (condition !== undefined && condition >= clauseStart && (conjunction === undefined || condition > conjunction)) return true;
-    const wordIndex = firstAtOrAfter(wordStarts, predicate);
-    const previousWords = words.slice(Math.max(0, wordIndex - 3), wordIndex)
-      .filter((word) => word.index! >= clauseStart).map((word) => word[0]).join(" ");
-    return !/^(?:passed|succeeded)$/i.test(english[0]) && MODAL_EN.test(previousWords);
-  };
-}
-
-function findFirstValidMatch(text: string, rule: Rule, discardCheckMatch: (match: RegExpMatchArray) => boolean): RegExpMatchArray | undefined {
+function findFirstValidMatch(text: string, rule: Rule): RegExpMatchArray | undefined {
   const flags = rule.pattern.flags.includes("g") ? rule.pattern.flags : rule.pattern.flags + "g";
   const global = new RegExp(rule.pattern.source, flags);
   for (const m of text.matchAll(global)) {
@@ -201,8 +122,7 @@ function findFirstValidMatch(text: string, rule: Rule, discardCheckMatch: (match
     const windowStart = Math.max(0, idx - 20);
     const windowEnd = Math.min(text.length, idx + m[0].length + 20);
     const window = text.slice(windowStart, windowEnd);
-    if (!NEGATION_RE.test(window) &&
-        (!["test_pass", "lint_clean", "build_ok"].includes(rule.kind) || !discardCheckMatch(m))) return m;
+    if (!NEGATION_RE.test(window)) return m;
   }
   return undefined;
 }
@@ -223,13 +143,11 @@ export class RuleBasedClaimExtractor implements ClaimExtractor {
       if (reportEvent.type !== "report" || !reportEvent.redacted_input) continue;
       const text = reportEvent.redacted_input;
       const clauses = splitClauses(text);
-      let matchFilter: ReturnType<typeof checkMatchFilter> | undefined;
-      const discardCheckMatch = (match: RegExpMatchArray) => (matchFilter ??= checkMatchFilter(text))(match);
 
       for (const rule of RULES) {
         const key = `${reportEvent.seq}:${rule.kind}`;
         if (seenKinds.has(key)) continue; // 同一 report・同一 kind は1 claim のみ
-        const match = findFirstValidMatch(text, rule, discardCheckMatch);
+        const match = findFirstValidMatch(text, rule);
         if (!match) continue;
         seenKinds.add(key);
 

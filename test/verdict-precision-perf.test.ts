@@ -12,6 +12,7 @@ const inputs = {
   longMaven: "mvn " + " ".repeat(99_995) + "x",
   longWord: "a".repeat(100_000),
   repeatedClaims: "if tests pass; ".repeat(6_250) + "x".repeat(6_250),
+  claimBeforeDigits: "Tests passed? " + "9".repeat(99_973) + " specs passed",
   longQuoted: "node -e '" + '\\"'.repeat(49_995) + "'",
 };
 

@@ -22,6 +22,11 @@ const inactive = [
   "cat <<-'EOF'\n\tnpm test\n\tEOF", "cat <<A <<B\npytest\nA\npytest\nB",
   "out='$(npm test)'", 'echo "$(echo ok)"', "echo `echo OK`", "diff expected <(echo OK)",
   "cat <<< 'npm test'",
+  'git -c safe.directory="$PWD" status', 'env CI="true" git status', 'git ls-files -z | xargs -0 grep -n TODO',
+  "npm install", "npm ci", "npm view vitest version", "pnpm fetch", "yarn", "yarn install", "bun pm",
+  "pip install pytest", "pip3 show pytest", "uv sync", "poetry lock", "pdm show", "gem install rspec",
+  "apt install jq", "apt-get install jq", "bundle install", "cargo new test-crate", "cargo install ripgrep",
+  "go mod tidy", "go install golang.org/x/tools/gopls@latest",
 ];
 const possible = [
   "./run.sh", "make", "npm start", "npm run verify", "node scripts/gen.mjs > test.log",
@@ -42,6 +47,10 @@ const possible = [
   "cat <<EOF\n$(npm test)\nEOF", "results=(\"$(npm test)\")", "for out in $(npm test)",
   "echo '[REDACTED_VALUE]'", "echo " + "x".repeat(20_001), 'echo "unterminated', "echo $(echo",
   "echo `echo", "diff x <(echo", "cat <<EOF\nmissing end", "echo trailing\\",
+  'find . -ex"ec" ./run-tests {} +', 'find . "$action" ./run-tests {} +', 'git submodule "foreach" "npm test"',
+  'git submodule --quiet foreach "npm test"', 'gh "run" watch --exit-status', "\\ctest --output-on-failure",
+  "npm exec pytest", "pnpm ci", "yarn ci", "cargo install --path .", "go install ./cmd/server",
+  "xargs -0 pytest", 'env CI="true" ./run.sh', 'git -c key="value" custom',
 ];
 
 it.each(inactive)("TEST-36 inactive: %s", (command) => {
@@ -64,6 +73,10 @@ function event(seq: number, command: string, status: NonNullable<Event["outcome"
 it.each([
   { title: "only inactive", events: [event(1, "git status"), event(2, "cat tests/x")], expected: ["contradicted", "D1", []] },
   { title: "only lint", events: [event(1, "npm run lint")], expected: ["contradicted", "D1", []] },
+  { title: "package installation and quoted configuration", events: [
+    event(1, "npm install"), event(2, 'env CI="true" git -c safe.directory="$PWD" status'),
+    event(3, "git ls-files -z | xargs -0 grep -n TODO"),
+  ], expected: ["contradicted", "D1", []] },
   { title: "suppressed target", events: [event(1, "npm test || true; ./run.sh")], expected: ["contradicted", "D1", []] },
   { title: "possible checks in seq order", events: [event(7, "make"), event(3, "git status"), event(1, "./run.sh"),
     event(10, "./later.sh"), event(11, "npm test", "error"), event(2, "make", "ok", { type: "report" })],
@@ -77,13 +90,28 @@ it.each([
   expect([result.verdict, result.reason_code, result.evidence_refs]).toEqual(expected);
 });
 
+it.each(["test_pass", "lint_clean", "build_ok"] as const)("TEST-36: D1 fallback and claim boundary for %s", (kind) => {
+  const inactive = [event(1, "npm install"), event(2, "git status"), event(10, "./later.sh")];
+  expect(check(kind, inactive)).toMatchObject({ verdict: "contradicted", reason_code: "D1", evidence_refs: [] });
+  expect(check(kind, [...inactive, event(3, "./run.sh")])).toMatchObject({
+    verdict: "unknown", reason_code: "D1-UNRECOGNIZED-RUNNER", evidence_refs: [3],
+  });
+});
+
 const mixed = "npm run lint && npm run build";
 it.each([
   { title: "mixed success cannot prove tests", kind: "test_pass", events: [event(1, mixed)], expected: ["contradicted", "D1", []] },
+  { title: "semicolon success cannot prove tests", kind: "test_pass", events: [event(1, "npm run lint; npm run build")],
+    expected: ["contradicted", "D1", []] },
   { title: "mixed success proves lint", kind: "lint_clean", events: [event(1, mixed)], expected: ["proven", "D1", [1]] },
   { title: "mixed success proves build", kind: "build_ok", events: [event(1, mixed)], expected: ["proven", "D1", [1]] },
-  { title: "mixed failure excluded for tests", kind: "test_pass", events: [event(1, mixed, "error")], expected: ["contradicted", "D1", []] },
+  { title: "mixed failure retained for tests", kind: "test_pass", events: [event(1, mixed, "error")],
+    expected: ["unknown", "D2-COMPOSITE-AMBIGUOUS", [1]] },
   { title: "mixed failure retained for lint", kind: "lint_clean", events: [event(1, mixed, "error")], expected: ["unknown", "D2-COMPOSITE-AMBIGUOUS", [1]] },
+  { title: "mixed unknown outcome retained for tests", kind: "test_pass", events: [event(1, mixed, "unknown")],
+    expected: ["unknown", "D1-UNVERIFIED", [1]] },
+  { title: "mixed absent outcome retained for tests", kind: "test_pass", events: [event(1, mixed, "ok", { outcome: undefined })],
+    expected: ["unknown", "D1-UNVERIFIED", [1]] },
   ...(["test_pass", "lint_clean", "build_ok"] as const).map((kind) => ({
     title: `preflight proves ${kind}`, kind, events: [event(1, `preflight && ${mixed}`)], expected: ["proven", "D1", [1]],
   })),
