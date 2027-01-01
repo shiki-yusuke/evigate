@@ -110,7 +110,7 @@ function normalizeLeadingPath(segment: string): string | undefined {
   return `${base}${rest}`;
 }
 
-function classifySegment(segment: string, patterns: Pattern[]): CommandClass | undefined {
+function classifySegment(segment: string, patterns: { cls: CommandClass; regex: RegExp }[]): CommandClass | undefined {
   const normalized = normalizeLeadingPath(segment);
   if (DENYLISTED_HEAD.test(segment)) return undefined;
   if (normalized !== undefined && DENYLISTED_HEAD.test(normalized)) return undefined;
@@ -122,16 +122,27 @@ function classifySegment(segment: string, patterns: Pattern[]): CommandClass | u
   return undefined;
 }
 
+function classifyAddedSegment(segment: string, patterns: Pattern[]): CommandClass | undefined {
+  // A slash in an assignment or attached to an opening shell construct is not a command path.
+  const nonPathHead = /^(?:[({`]|[$<>]\(|\[\[|"[^\s"]*(?=\s|$)|'[^\s']*(?=\s|$)|[^\s]*=)/;
+  const normalized = nonPathHead.test(segment) ? undefined : normalizeLeadingPath(segment);
+  if (DENYLISTED_HEAD.test(segment)) return undefined;
+  if (normalized !== undefined && DENYLISTED_HEAD.test(normalized)) return undefined;
+
+  for (const { cls, regex } of patterns) {
+    if (regex.test(segment)) return cls;
+    if (normalized !== undefined && regex.test(normalized)) return cls;
+  }
+  return undefined;
+}
+
 // Quoted values with whitespace and wrapper options stay opaque.
-const LEADING_PREFIX = /(?:[A-Za-z_][A-Za-z0-9_]*=(?:[^\s"'\\`$]*|"[^\s"\\`$]*"|'[^\s']*')|env|time|command)(?:\s+|$)/y;
+const LEADING_PREFIX = /(?:[A-Za-z_][A-Za-z0-9_]*=(?:[^\s"'\\`$()]*|"[^\s"\\`$()]*"|'[^\s'`$()]*')|env|time|command)(?:\s+|$)/y;
 const NPX_YES = /(?:--yes|-y)(?:\s+|$)/y;
-const LEADING_GROUP = /\(\s*|\{\s+/y;
+const LEADING_GROUP = /^(?:\((?!\()\s*|\{\s+)/;
 
 function stripLeadingGroups(segment: string): string {
-  LEADING_GROUP.lastIndex = 0;
-  let start = 0;
-  while (LEADING_GROUP.test(segment)) start = LEADING_GROUP.lastIndex;
-  return segment.slice(start);
+  return segment.replace(LEADING_GROUP, "");
 }
 
 function stripLeadingPrefixes(segment: string): string {
@@ -155,17 +166,15 @@ function collectClasses(command: string, fixturePath: string): Set<CommandClass>
   for (const segment of splitSegments(command)) {
     const cls = classifySegment(segment, main);
     if (cls) classes.add(cls);
+    const added = classifyAddedSegment(segment, additional);
+    if (added) classes.add(added);
 
-    const head = stripLeadingGroups(segment);
-    const stripped = stripLeadingPrefixes(head);
-    if (DENYLISTED_HEAD.test(stripped)) continue;
-    // R42 also enables existing runners behind a supported prefix, with a literal head match.
-    if (stripped !== head) {
-      const prefixed = main.find(({ regex }) => regex.test(stripped));
-      if (prefixed) classes.add(prefixed.cls);
-    }
-    for (const { cls, regex } of additional) {
-      if (regex.test(stripped)) classes.add(cls);
+    const stripped = stripLeadingPrefixes(stripLeadingGroups(segment));
+    if (stripped !== segment) {
+      const prefixed = classifyAddedSegment(stripped, main);
+      if (prefixed) classes.add(prefixed);
+      const addedPrefixed = classifyAddedSegment(stripped, additional);
+      if (addedPrefixed) classes.add(addedPrefixed);
     }
   }
   return classes;

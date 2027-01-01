@@ -85,11 +85,12 @@ interface CheckCandidate {
 
 /**
  * Plain structural query: for each test_pass/lint_clean/build_ok claim, list the command
- * events of the matching class that precede it. Never calls evaluateClaim/evaluateClaims.
+ * events of the matching class that precede it. M2, M4, and M6 also use the claim cwd when known.
+ * Never calls evaluateClaim/evaluateClaims.
  * Each tryMN function applies its own structural filter (single success / trailing success /
  * failure-then-success / ...) over this list.
  */
-function checkClaimCandidates(ctx: TranscriptContext): CheckCandidate[] {
+function checkClaimCandidates(ctx: TranscriptContext, scope: "claim" | "session" = "claim"): CheckCandidate[] {
   const out: CheckCandidate[] = [];
   for (const claim of ctx.claims) {
     if (claim.kind !== "test_pass" && claim.kind !== "lint_clean" && claim.kind !== "build_ok") continue;
@@ -102,6 +103,7 @@ function checkClaimCandidates(ctx: TranscriptContext): CheckCandidate[] {
           !e.suppressed &&
           e.command_class !== undefined &&
           classes.includes(e.command_class) &&
+          (scope === "session" || claim.cwd === undefined || e.cwd === claim.cwd) &&
           e.seq < claim.turn!,
       )
       .sort((a, b) => a.seq - b.seq);
@@ -235,7 +237,7 @@ function hasPossibleCheck(ctx: TranscriptContext, beforeSeq: number, deletedLine
 
 /** M1: delete the sole successful execution before the claim -> no evidence remains -> contradicted/D1. */
 export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
-  const candidate = checkClaimCandidates(ctx).find((c) => c.events.length === 1 && c.events[0]!.outcome?.status === "ok");
+  const candidate = checkClaimCandidates(ctx, "session").find((c) => c.events.length === 1 && c.events[0]!.outcome?.status === "ok");
   if (!candidate) return undefined;
   const ev = candidate.events[0]!;
   const useLine = ev.evidence_ref.tool_use_source_line;
@@ -346,6 +348,8 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     if (reportLine === undefined) continue;
 
     const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
+    const errorLine = secondLast.evidence_ref.tool_result_source_line;
+    if (errorLine !== undefined && targetLines.includes(errorLine)) continue;
     return {
       operator: "M4",
       claimKind: c.claim.kind,

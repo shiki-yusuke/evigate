@@ -38,6 +38,7 @@ const PACKAGE_OPERATIONS: ReadonlyMap<string, string> = new Map([
 const PREFIXES = new Set("env time command nohup nice exec sudo if while until ! do then else elif".split(" "));
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const SYNTAX_ONLY = /^(?:then|else|fi|do|done|esac|[{}()])$|^[\w-]+\(\)\s*\{$|^function\s+[\w-]+\s*\{$/;
+const SIMPLE_ARITHMETIC_COMPARE = /^\(\( ?[A-Za-z_][A-Za-z0-9_]* == [0-9]+ ?\)\)$/;
 const FOR_HEADER = /^(?:for|select)\s+[A-Za-z_][A-Za-z0-9_]*(?:\s+in(?:\s|$)|$)/;
 const CASE_HEADER = /^case\s+.+\s+in$/;
 const HEREDOC_HEADER = /<<(-?)[ \t]*(?:'([\w-]+)'|"([\w-]+)"|([\w-]+))(?=[\s;<>|&)]|$)/y;
@@ -123,6 +124,8 @@ function maskForDoubt(command: string, depth: number): string | undefined {
   let nesting = 0;
   function scan(closing?: string, array = false): boolean {
     const start = pos;
+    let groupStart = start;
+    while (/\s/.test(command[groupStart] ?? "")) ++groupStart;
     let parentheses = 0;
     const heredocs: Heredoc[] = [];
     while (pos < command.length) {
@@ -160,7 +163,7 @@ function maskForDoubt(command: string, depth: number): string | undefined {
         if (!heredocs.every(heredoc)) return false;
         heredocs.length = 0;
       } else if (char === "(" && command[pos - 1] === "=" && !array &&
-          /(?:^|[\s;|&])[A-Za-z_][A-Za-z0-9_]*=$/.test(command.slice(start, pos))) {
+          endsInAssignment(command, start, pos - 1)) {
         const opening = pos++;
         if (!scan(")", true)) return false;
         blank(opening, pos);
@@ -168,7 +171,10 @@ function maskForDoubt(command: string, depth: number): string | undefined {
         return false;
       } else {
         if (char === "(") ++parentheses;
-        if (char === ")" && parentheses > 0) --parentheses;
+        if (char === ")" && parentheses > 0 && --parentheses === 0 &&
+            masked[groupStart] === "(" && command[groupStart + 1] !== "(") {
+          masked[groupStart] = masked[pos] = " ";
+        }
         ++pos;
       }
     }
@@ -178,23 +184,33 @@ function maskForDoubt(command: string, depth: number): string | undefined {
   return scan() ? masked.join("") : undefined;
 }
 
+function endsInAssignment(command: string, start: number, equals: number): boolean {
+  let name = equals;
+  while (name > start && /[A-Za-z0-9_]/.test(command[name - 1]!)) --name;
+  return /[A-Za-z_]/.test(command[name]!) && (name === start || /[\s;|&]/.test(command[name - 1]!));
+}
+
 function delegatedIsInactive(code: string, depth: number): boolean {
   if (code.startsWith("'") && code.endsWith("'") && !code.slice(1, -1).includes("'")) code = code.slice(1, -1);
   else if (/^"[^"\\$`]*"$/.test(code)) code = code.slice(1, -1);
   return depth < MAX_DEPTH && !hasDoubt(code, depth + 1);
 }
 
-function inactiveSegment(segment: string, raw: string, depth: number): boolean {
-  if (SYNTAX_ONLY.test(segment) || FOR_HEADER.test(segment) || CASE_HEADER.test(segment)) return true;
+function inactiveSegment(segment: string, masked: string, raw: string, depth: number): boolean {
+  if (SYNTAX_ONLY.test(segment) || SIMPLE_ARITHMETIC_COMPARE.test(segment) ||
+      FOR_HEADER.test(segment) || CASE_HEADER.test(segment)) return true;
   // A bare background operator is outside main's segment boundaries.
   if (/(?<![<>&])&(?![>&])/.test(segment)) return false;
 
   const words: { text: string; start: number }[] = [];
-  for (const fragment of segment.matchAll(/"[^"]*"|'[^']*'|[^\s"']+/g)) {
+  // Keep source offsets for delegated commands and quoted or escaped flags.
+  for (const fragment of masked.matchAll(/"[^"]*"|'[^']*'|[^\s"']+/g)) {
     const prior = words.at(-1);
     if (prior && prior.start + prior.text.length === fragment.index) prior.text += fragment[0];
     else words.push({ text: fragment[0], start: fragment.index });
   }
+  const last = words.at(-1);
+  if (last) last.text = last.text.replace(/^([a-z][\w-]*)>>?[\w./-]+$/, "$1");
   const read = (index: number) => words[index]?.text ?? "";
   const codeAt = (index: number) => raw.slice(words[index]?.start ?? raw.length).trim();
   let index = 0;
@@ -262,7 +278,10 @@ function inactiveSegment(segment: string, raw: string, depth: number): boolean {
     if (at === -1) return true;
     if (words.some(({ text }, i) => i > at && flag.test(text))) return false;
     if (head === "fd" && read(at).includes("=")) return false;
-    const target = codeAt(at + 1).replace(/\s+\\[;+]\s*$/, "");
+    let target = codeAt(at + 1);
+    if ((target.endsWith("\\;") || target.endsWith("\\+")) && /\s/.test(target.at(-3) ?? "")) {
+      target = target.slice(0, -2).trimEnd();
+    }
     return target.length > 0 && delegatedIsInactive(target, depth);
   }
   if (head === "xargs") {
@@ -281,12 +300,15 @@ function inactiveSegment(segment: string, raw: string, depth: number): boolean {
 function hasCandidate(command: string, masked: string, depth: number): boolean {
   let start = 0;
   for (const part of masked.split(/(\|\||&&|;|\n|\|)/)) {
-    const segment = part.trim();
+    const untrimmedStart = part.trimStart();
+    const maskedSegment = untrimmedStart.trimEnd();
+    const segment = maskedSegment.replace(/[^\S\n]+/g, " ");
     if (segment && !/^(?:\|\||&&|;|\|)$/.test(segment)) {
       if (classifyCommand(segment).commandClass) {
         // A check inside a substitution or delegate has no top-level class.
         if (depth > 0) return true;
-      } else if (!inactiveSegment(segment, command.slice(start + part.length - part.trimStart().length, start + part.length), depth)) {
+      } else if (!inactiveSegment(segment, maskedSegment,
+        command.slice(start + part.length - untrimmedStart.length, start + part.length).trimEnd(), depth)) {
         return true;
       }
     }

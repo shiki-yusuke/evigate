@@ -4,6 +4,7 @@ import { RuleBasedClaimExtractor } from "../src/claims.js";
 import { classifyCommand, classifyCommandClasses } from "../src/command-classify.js";
 import { evaluateClaim } from "../src/detectors.js";
 import type { Event } from "../src/schema.js";
+import r4f from "./fixtures/main-r4f-regressions.json" with { type: "json" };
 
 const inputs = {
   nested: 'bash -c "$('.repeat(5) + ':;'.repeat(49_967) + ':' + ')"'.repeat(5),
@@ -37,3 +38,23 @@ for (const [name, input] of Object.entries(inputs)) {
     }
   });
 }
+
+it("TEST-40: detector handles five 20,000-character events within one second (TEST-44 major 4)", () => {
+  const input = "find . -exec echo '" + "\u2008".repeat(19_975) + "' {} +";
+  const { count, commandLength, main } = r4f.stress;
+  const raw = input.padEnd(commandLength);
+  expect(raw.length).toBe(20_000);
+  expect(count).toBe(5);
+  const { commandClass, suppressed } = classifyCommand(raw);
+  const events: Event[] = Array.from({ length: count }, (_, i) => ({
+    seq: i + 1, session_id: "s", type: "command", redacted_input: raw, evidence_ref: {},
+    command_class: commandClass, suppressed, outcome: { status: "ok" },
+  }));
+  const start = performance.now();
+  const { verdict, reason_code, evidence_refs } = evaluateClaim(
+    { id: "c", session_id: "s", turn: count + 1, kind: "test_pass", text: "All tests passed." },
+    events, { obligations: [], prohibitions: [], scope_paths: [] },
+  );
+  expect(performance.now() - start).toBeLessThan(1_000);
+  expect([verdict, reason_code, evidence_refs]).toEqual(main);
+});

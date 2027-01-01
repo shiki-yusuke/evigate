@@ -60,10 +60,28 @@ interface RegressionTable {
   mutation: Record<string, MutationCase>;
   sourceHashes: Record<string, string | null>;
 }
+interface ReplacementShape {
+  form: string;
+  group: "execution" | "strip" | "other";
+  main: Record<CheckClass, boolean>;
+  unwrapped?: string;
+  unwrappedMain?: Record<CheckClass, boolean>;
+}
+interface R4fTable {
+  revision: string;
+  shapes: ReplacementShape[];
+  reviews: Row[];
+  mutation: Record<string, {
+    rawLines: string[];
+    candidates: Partial<Record<string, MutationCase["candidates"][number]>>;
+    expectNoM4?: boolean;
+  }>;
+}
 
 const grid = JSON.parse(readFileSync(new URL("./fixtures/main-parity.json", import.meta.url), "utf8")) as Grid;
 const commandTable = JSON.parse(readFileSync(new URL("./fixtures/main-command-classes.json", import.meta.url), "utf8")) as CommandTable;
 const regressions = JSON.parse(readFileSync(new URL("./fixtures/main-r4e-regressions.json", import.meta.url), "utf8")) as RegressionTable;
+const r4f = JSON.parse(readFileSync(new URL("./fixtures/main-r4f-regressions.json", import.meta.url), "utf8")) as R4fTable;
 const commands = new Map(commandTable.rows.map((row) => [row.command, row]));
 const context = { session_id: "main-parity", cwd: "/project", evidence_ref: {} };
 const contract = { obligations: [], prohibitions: [], scope_paths: [] };
@@ -80,6 +98,23 @@ function evaluate(commands: CommandRun[], kind: CheckKind, reportText = grid.rep
   const claim = extractor.extract(context.session_id, [report]).find((candidate) => candidate.kind === kind)!;
   const result = evaluateClaim(claim, events, contract);
   return { events, verdict: [result.verdict, result.reason_code, result.evidence_refs] };
+}
+
+async function withTranscript(run: (parse: (lines: string[]) => ReturnType<typeof parseMutationTranscript>) => Promise<void>) {
+  const dir = await mkdtemp(path.join(tmpdir(), "evigate-parity-"));
+  const file = path.join(dir, "transcript.jsonl");
+  try {
+    await run((lines) => parseMutationTranscript(file, lines));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function parseMutationTranscript(file: string, rawLines: string[]) {
+  await writeFile(file, rawLines.join("\n") + "\n");
+  const { sessionId, events } = await parseClaudeCodeTranscript(file);
+  const claims = extractor.extract(sessionId, events.filter((event) => event.type === "report"));
+  return { sessionId, events, claims, rawLines };
 }
 
 it.each(commandTable.prefixes)("TEST-34 prefixes and boundaries: %s", (command, cls) => {
@@ -211,15 +246,7 @@ it("TEST-41: no new runner can prove a claim after a wrapped failure", () => {
 });
 
 it.each(Object.entries(regressions.mutation))("TEST-41: mutation candidates for %s", async (id, { rawLines, candidates }) => {
-  const dir = await mkdtemp(path.join(tmpdir(), "evigate-r4e-"));
-  const file = path.join(dir, "transcript.jsonl");
-  async function parse(lines: string[]) {
-    await writeFile(file, lines.join("\n") + "\n");
-    const { sessionId, events } = await parseClaudeCodeTranscript(file);
-    const claims = extractor.extract(sessionId, events.filter((event) => event.type === "report"));
-    return { sessionId, events, claims, rawLines: lines };
-  }
-  try {
+  await withTranscript(async (parse) => {
     const source = await parse(rawLines);
     for (const [index, mutate] of [tryM2, tryM4, tryM6].entries()) {
       if (id === "r4d high 6: mixed failure before rerun" && mutate !== tryM4) continue;
@@ -235,9 +262,7 @@ it.each(Object.entries(regressions.mutation))("TEST-41: mutation candidates for 
       const { verdict, reason_code, evidence_refs } = evaluateClaim(claim, events, contract);
       expect([verdict, reason_code, evidence_refs], mutate.name).toEqual(expected.verdict);
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 });
 
 it("TEST-42: protected source files match main byte for byte", () => {
@@ -249,4 +274,61 @@ it("TEST-42: protected source files match main byte for byte", () => {
     const actual = existsSync(url) ? createHash("sha256").update(readFileSync(url)).digest("hex") : null;
     expect(actual, file).toBe(expected);
   }
+});
+
+it("TEST-43: additional runners match frozen main by command shape", () => {
+  expect(r4f.revision).toBe("814f4fc");
+  expect(new Set(r4f.shapes.map(({ form }) => form)).size).toBeGreaterThanOrEqual(60);
+  expect(runnerRows).toHaveLength(72);
+  for (const { runner, kind } of runnerRows) {
+    const cls = checkClass[kind];
+    for (const { form, group, main, unwrapped, unwrappedMain } of r4f.shapes) {
+      const command = form.replace("R", runner);
+      const found = classifyCommandClasses(command).classes.has(cls);
+      const allowed = main[cls] || (group === "strip" && unwrappedMain?.[cls] === true);
+      if (found) expect(allowed, command).toBe(true);
+      if (group === "execution" && main[cls]) expect(found, command).toBe(true);
+      if (group === "strip" && unwrappedMain?.[cls]) {
+        expect(classifyCommandClasses(unwrapped!.replace("R", runner)).classes.has(cls), command).toBe(true);
+        expect(found, command).toBe(true);
+      }
+    }
+  }
+});
+
+it.each(r4f.reviews)("TEST-44: $id", ({ commands, main }) => {
+  expect([evaluate(commands, "test_pass", "All tests passed.").verdict]).toEqual(main);
+});
+
+it.each(Object.entries(r4f.mutation))("TEST-44: mutation candidates for %s", async (_id, { rawLines, candidates, expectNoM4 }) => {
+  await withTranscript(async (parse) => {
+    const source = await parse(rawLines);
+    for (const mutate of [tryM2, tryM4, tryM6]) {
+      if (!(mutate.name in candidates)) continue;
+      const result = mutate(source);
+      const expected = candidates[mutate.name];
+      if (expectNoM4 && mutate === tryM4) {
+        expect(expected?.verdict.slice(0, 2)).toEqual(["unknown", "D1-UNVERIFIED"]);
+        expect(result).toBeUndefined();
+      } else if (!expected) {
+        expect(result, mutate.name).toBeUndefined();
+      } else {
+        expect(result, mutate.name).toMatchObject({ claimKind: expected.kind, targetLines: expected.targetLines });
+        const { claims, events } = await parse(result!.mutatedLines);
+        const claim = claims.find((candidate) => candidate.kind === expected.kind)!;
+        const { verdict, reason_code, evidence_refs } = evaluateClaim(claim, events, contract);
+        expect([verdict, reason_code, evidence_refs], mutate.name).toEqual(expected.verdict);
+      }
+    }
+  });
+});
+
+it.each([
+  ["(cd app && npm ci)", "contradicted", "D1"],
+  ["git status>/dev/null", "contradicted", "D1"],
+  ["git ls-files -z | xargs -0 -n 1 grep -n TODO", "unknown", "D1-UNRECOGNIZED-RUNNER"],
+  ['find . -name "$file" -print', "unknown", "D1-UNRECOGNIZED-RUNNER"],
+  ["gh --version", "unknown", "D1-UNRECOGNIZED-RUNNER"],
+] as const)("R56: D1 verdict for %s", (command, verdict, reason) => {
+  expect(evaluate([[command, "ok"]], "test_pass").verdict.slice(0, 2)).toEqual([verdict, reason]);
 });
