@@ -192,3 +192,19 @@ export function classifyCommand(command: string, fixturePath: string = DEFAULT_F
   if (classes.size === 1) return { commandClass: [...classes][0], suppressed };
   return { commandClass: "composite", suppressed };
 }
+
+/** Classify once and retain the check kinds before the command is redacted. */
+export function classifyCommandWithMembers(
+  command: string,
+  fixturePath: string = DEFAULT_FIXTURE_PATH,
+): ClassifyResult & { members: Exclude<CommandClass, "composite">[] | undefined } {
+  const classes = collectClasses(command, fixturePath);
+  const preflight = classes.has("composite");
+  const kinds = ["test", "lint", "build"] as const;
+  const members = kinds.filter((kind) => preflight || classes.has(kind));
+  return {
+    commandClass: members.length > 1 ? "composite" : members[0],
+    suppressed: SUPPRESSION_PATTERN.test(command),
+    members: members.length > 0 ? members : undefined,
+  };
+}

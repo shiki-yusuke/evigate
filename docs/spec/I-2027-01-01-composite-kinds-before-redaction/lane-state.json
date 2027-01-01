@@ -1,0 +1,152 @@
+{
+  "schema_version": "3.0",
+  "intent_id": "I-2027-01-01-composite-kinds-before-redaction",
+  "tracker_url": null,
+  "pr_url": null,
+  "pr_provenance": null,
+  "owner": null,
+  "current_phase": "4_verify",
+  "status": "running",
+  "created_at": "2027-01-01T12:53:08.619Z",
+  "updated_at": "2027-01-01T14:28:49.460Z",
+  "phase_history": [
+    {
+      "phase": "1_intent",
+      "started_at": "2027-01-01T12:53:08.619Z",
+      "ended_at": "2027-01-01T13:34:01.076Z",
+      "result": "completed",
+      "retry_count": 0
+    },
+    {
+      "phase": "2_spec",
+      "started_at": "2027-01-01T13:34:01.076Z",
+      "ended_at": "2027-01-01T13:49:26.496Z",
+      "result": "completed",
+      "retry_count": 0
+    },
+    {
+      "phase": "3_implement",
+      "started_at": "2027-01-01T13:49:26.496Z",
+      "result": "completed",
+      "retry_count": 0,
+      "ended_at": "2027-01-01T14:28:49.460Z"
+    },
+    {
+      "phase": "4_verify",
+      "started_at": "2027-01-01T14:28:49.460Z",
+      "result": "in_progress",
+      "retry_count": 0
+    }
+  ],
+  "halt_info": null,
+  "retry_log": [],
+  "effective_risk_log": [
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T12:55:58.045Z"
+    },
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T12:59:42.685Z"
+    },
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T13:08:34.255Z"
+    },
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T13:14:49.958Z"
+    },
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T13:28:02.767Z"
+    },
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T13:34:00.981Z"
+    },
+    {
+      "gate_id": "phase_advance",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T13:34:01.074Z"
+    },
+    {
+      "gate_id": "phase_advance",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T13:49:26.493Z"
+    },
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T14:28:22.201Z"
+    },
+    {
+      "gate_id": "validate",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T14:28:40.260Z"
+    },
+    {
+      "gate_id": "phase_advance",
+      "effective_risk": "medium",
+      "applied_rule_ids": [],
+      "profile_digest": "d72951e0e685b0a1e0ea7d370fbce3e7f45f8e549d28657a123735486c2c88ca",
+      "evaluated_at": "2027-01-01T14:28:49.451Z"
+    }
+  ],
+  "mode_resolution_log": [],
+  "cost_ledger": [],
+  "usage_import_attempts": [],
+  "usage_import_gate_overrides": [],
+  "gate_ruleset_version": "1.0",
+  "gate_snapshots": {
+    "premise_evidence": {
+      "method": "live",
+      "reproduced": true,
+      "recorded_at": "2027-01-01T13:34:01.076Z"
+    },
+    "success_criteria": {
+      "criteria": [
+        "adapter が作る command event は、秘匿化の前のコマンドから決めた種類の集合 command_members を持つ（未分類は無し、単独の種類は 1 つ、preflight は test・lint・build の 3 つ、つないだコマンドは含む種類）",
+        "command_members を持つ成功した composite は、集合に claim の種類がある時だけその種類の列に入る。この判断は redacted_input を読まない",
+        "home のディレクトリ名に辞書の語がある 2 列（npm run build の失敗の後に tsc -p /home/dev--noEmit/proj && pytest && npm run lint が成功する列と、失敗の無い同じ形）で、build_ok の verdict が main（814f4fc）と同じ proven / D1 になる",
+        "秘匿化の置換（[REDACTED や USER）が残る成功した composite は、含まない種類の証拠にならない（npm run lint && npm run build && echo <メールアドレス> の成功だけでは test_pass は proven にならない）",
+        "command_members の無い event は、992832b と同じ verdict になる",
+        "992832b が作った store（user_version 6、events に command_members 列が無い）を開いても止まらず（2 つのプロセスが同時に開いても）、既存の行は command_members なしで読め、新しく ingest した event は集合を保存する",
+        "秘匿化を実際に通した生成入力の表で、main（814f4fc）との verdict の違いは、(a) contradicted / D1 が unknown / D1-UNRECOGNIZED-RUNNER になる、(b) 分類が main と変わるコマンドを含む、(c) 秘匿化の前のコマンドが claim の種類を含まない成功した composite を含む、のどれかに入り、それ以外は 0 件である",
+        "test/main-parity.test.ts の既存の比較は、command_members がある event でも無い event でも、許した区分以外の違いが 0 件である",
+        "所有者の実ログ 14 日分の集計で、contradicted の件数が main（814f4fc）より増えない",
+        "所有者の実ログ 14 日分の集計で、main（814f4fc）と 992832b のどちらでも proven でなかった claim が、この版で proven になる件数が 0 件である（1 件でもあれば merge の判定に進まず、形と件数だけを報告して止まる）",
+        "TEST-10 と TEST-16 の比較で verdict が変わった行を、proven → unknown / contradicted と unknown / contradicted → proven の向きごとに数え、id つきでテストの出力に出す",
+        "src/claims.ts、src/redact.ts、src/check-doubt.ts、src/eval-adapters/**、fixtures/** は 992832b と同一で、DB_USER_VERSION は 6 のまま、package.json と package-lock.json を変えない",
+        "npm run typecheck、npm test、npm run build、scripts/pack-smoke.sh が exit 0 で終わる"
+      ],
+      "recorded_at": "2027-01-01T14:28:49.460Z"
+    }
+  }
+}

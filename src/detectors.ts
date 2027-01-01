@@ -118,6 +118,13 @@ function compositeApplies(event: Event, classes: CommandClass[]): boolean {
   return preflight || members.size < 2 || [...members].some((member) => classes.includes(member));
 }
 
+function appliesToClaimClasses(event: Event, classes: CommandClass[]): boolean {
+  if (event.command_class === "composite" && event.outcome?.status === "ok" && event.command_members !== undefined) {
+    return event.command_members.some((member) => classes.includes(member));
+  }
+  return compositeApplies(event, classes);
+}
+
 /**
  * セッション全体から対象クラスのコマンドイベントを取り出し、claim の cwd に絞り込む（F2）。
  * - セッション内に対象クラスの実行が1件も無い → no-evidence（scoped=undefined, cwdMismatch=false）
@@ -127,7 +134,7 @@ function compositeApplies(event: Event, classes: CommandClass[]): boolean {
 function scopeEventsForClaim(events: Event[], classes: CommandClass[], beforeSeq: number, claimCwd: string | undefined): ScopeResult {
   const relevantAll = events.filter(
     (e) => e.type === "command" && e.command_class !== undefined && classes.includes(e.command_class) &&
-      !e.suppressed && e.seq < beforeSeq && compositeApplies(e, classes),
+      !e.suppressed && e.seq < beforeSeq && appliesToClaimClasses(e, classes),
   );
   if (relevantAll.length === 0) return { scoped: undefined, cwdMismatch: false };
 

@@ -1,0 +1,52 @@
+schema_version: "1.0"
+intent_id: I-2027-01-01-composite-kinds-before-redaction
+decision: pass
+confidence: medium
+per_lens:
+  - lens_id: lifecycle_management
+    result: applicable
+    finding: "集合は ingest の時にしか付かない。この変更より前に保存した event は、再 ingest するまで集合なしのまま残り、同じ DB に新旧が並ぶ。spec は R7・R10 と「古い store の扱い」で、event ごとに経路を選ぶこと、1 つの session の中では混ざらないことを決めた。"
+    taxonomy: lifecycle_missed
+    evidence: "src/store.ts の upsertSession は session の event を消して入れ直す。992832b の DDL に command_members 列は無い。"
+    knowledge_candidates: []
+  - lens_id: error_handling
+    result: applicable
+    finding: "列の値が壊れている時（JSON でない、空配列、未知の種類）の扱いが要る。spec の R6 は例外を投げず集合なしで返すと決め、TEST-03 で 4 つの壊れた値を確かめる。集合なしは 992832b の判定なので、今より悪くはならない。設計レビュー r1 の指摘で、列の確認と追加の間の競合（2 接続の同時 open）を R7 に足した（BEGIN IMMEDIATE、TEST-05）。"
+    taxonomy: missing_state
+    evidence: "getEventsForSession は読み出しで zod 検証をしていない（claims.paths は JSON.parse をそのまま使う）。"
+    knowledge_candidates: []
+  - lens_id: security
+    result: applicable
+    finding: "992832b は、[REDACTED や USER が残る成功した composite を全種類の証拠に数える（fail-open）。test を実行していない session が、メールアドレスを echo するだけで test_pass を proven にできる。spec の R9 で閉じる。保存する集合は種類 3 つの有無だけで、command_class と同じく秘匿化の前の文字列から作るが、値は enum に限られ本文を含まない。"
+    taxonomy: wrong_assumption
+    evidence: "2027-01-01 の再現（spec の背景 3・5）。main と 992832b の両方で proven / D1。"
+    knowledge_candidates: []
+  - lens_id: performance
+    result: not_applicable
+  - lens_id: a11y
+    result: not_applicable
+  - lens_id: i18n
+    result: not_applicable
+  - lens_id: architecture
+    result: applicable
+    finding: "この repo は形式を変えるたびに DB_USER_VERSION を上げ、古い DB を止めてきた（store.test.ts に 1〜5 を拒否するテストがある）。今回は版を上げずに NULL を許す列を足す。従来の流儀と違うので、spec の「古い store の扱い」に理由を書き、人の承認の対象にした。"
+    taxonomy: compatibility_missed
+    evidence: "src/store.ts の checkVersionOrThrow と migrate。CREATE TABLE IF NOT EXISTS は既存の表に列を足さない。"
+    knowledge_candidates: []
+  - lens_id: test_coverage
+    result: applicable
+    finding: "表とは別に経路を探し直した。(1) 9 つのテストファイルが event を手で組んでおり、集合なしの分岐しか通らない（PATH-12）。集合ありの比較を TEST-10・16 に足した。(2) mayHaveRunCheck も秘匿化後の文字列を読む（PATH-07）。対象外とし、違いが区分 (a)・(c) か一致に収まり、格下げで proven が生まれないことを TEST-08・12 で見る。(3) pending のキーも秘匿化後の文字列（PATH-08、TEST-13）。(4) task_done は同じ scopeEventsForClaim を通り、置換入りの composite で unknown が contradicted に変わる（PATH-06、TEST-11）。(5) 992832b の binary がこの版の DB を読む向き（PATH-13、TEST-05）。(6) PR #32 のレビューが使った 4,572 入力は保存されておらず、48 件そのものは再現できない。TEST-16 で表を作り直し、件数を記録する。設計レビュー r1 で足した経路: (7) 匿名化 export は adapter に届く前に秘匿化が済む（PATH-14、TEST-14 の対照）。(8) 992832b の audit・ingest が集合ありの session を旧判定に戻す（PATH-13、TEST-05・05b）。(9) mutation の候補選びは redacted_input も読む（PATH-09、TEST-14 で候補の有無を入力別に固定）。(10) R9 が redacted_input の空・未設定で分岐しないこと（TEST-07 の vi・vii）。"
+    taxonomy: test_missing
+    evidence: "grep で command_class を含むテストは 9 ファイル。src で type: \"command\" を作るのは adapter の 1 箇所だけ。"
+    knowledge_candidates: []
+  - lens_id: documentation
+    result: applicable
+    finding: "README は「redacted or unreconstructable composites … are considered across all three kinds」と書いており、変更後は誤りになる。集合なしの event をどちらの経路で判定したかは出力から分からない。R14 で README と CHANGELOG を直し、「再 ingest で適用」と書く。"
+    taxonomy: observability_gap
+    evidence: "README.md の Limitations（155 行目付近）と日本語の「既知の限界」。"
+    knowledge_candidates: []
+halt_triggers: []
+missing_scenarios: []
+wrong_assumptions: []
+open_questions: []
+required_actions: []
