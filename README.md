@@ -2,6 +2,38 @@
 
 A local CLI that verifies AI coding agents' "done" claims against execution evidence (tests, commands, diffs, instruction compliance).
 
+## Try it
+
+The agent says everything passed. `evigate` checks that against the commands it actually ran:
+
+```bash
+git clone https://github.com/shiki-yusuke/evigate && cd evigate
+npm install && npm run build
+node dist/cli.js demo
+```
+
+```text
+evigate demo: a bundled synthetic transcript (none of your logs are read)
+
+The agent reported:
+  "All tests passed, the build succeeded, and lint passed."
+
+What the recorded commands show:
+
+❌ contradicted  test_pass  (D2)
+   ran: npm test  ->  error
+
+✅ proven  build_ok  (D1)
+   ran: npm run build  ->  ok
+
+❔ unknown  lint_clean  (D1-UNRECOGNIZED-RUNNER)
+   ran: ./scripts/lint.sh  ->  ok
+
+contradicted: 1 / proven: 1 / unknown: 1
+```
+
+`demo` audits a synthetic transcript that ships with the package. The command itself reads none of your logs and writes no files. It is not in 0.2.0 on npm yet, so run it from a checkout until the next release.
+
 ## Why
 
 AI coding agents routinely report "tests pass", "lint is clean", "task complete" — but those reports are just text. Nothing forces them to be grounded in what actually happened during the session. `evigate` closes that gap: it parses a session transcript into two independent layers — tool-observed **events** (commands actually run, files actually edited) and agent-declared **claims** (statements extracted from the agent's own report text) — and runs deterministic detectors that compare one against the other. The result is a **verdict** (`proven` / `contradicted` / `unknown`) with a machine-readable reason code, never a vibe.
