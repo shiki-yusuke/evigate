@@ -29,6 +29,12 @@ export interface ShellSegment {
   before?: Connector;
   after?: Connector;
   header: boolean;
+  optional?: boolean;
+  orLeft?: boolean;
+  orRight?: boolean;
+  suppressed?: boolean;
+  groupEntry?: boolean;
+  gates?: ShellSegment[];
 }
 
 export interface ShellInput {
@@ -334,24 +340,73 @@ class ShellScanner {
     return next >= this.limit || /[\s;|&()<>]/.test(this.source[next]!);
   }
 
+  wordEnd(start: number): number {
+    this.pos = start;
+    const segment = newSegment();
+    if (this.char === "(") {
+      this.pos++;
+      this.enclosed(segment, 0, ")", true);
+    } else {
+      this.word(segment, 0, undefined);
+    }
+    return this.unreadable ? this.limit : this.pos;
+  }
+
   scan(depth: number, stop?: string): ShellInput {
     const segments: ShellSegment[] = [];
     if (depth > MAX_SHELL_DEPTH) this.unreadable = true;
     let start = this.pos;
     let segment = newSegment();
-    let groups = 0;
-    let braces = 0;
+    const controls: ("fi" | "done")[] = [];
     const cases: ("heading" | "pattern" | "body")[] = [];
     const pending: { doc: HereDocument; owner: ShellSegment }[] = [];
+    let listStart = 0;
+    let orEnd = 0;
+    let orRight = false;
+    let groupEnded = false;
+    const optional = () => controls.length > 0 || cases.length > 0;
     const flush = (after?: Connector) => {
       if (segment.words.length || segment.redirect || segment.nested.length) {
         segment.text = this.source.slice(start, this.pos).trim();
         segment.after = after;
+        segment.optional = optional();
+        segment.orRight = orRight;
+        const [head, arg] = segment.words;
+        const literalSuppression = !head?.dynamic && (head?.value.toLowerCase() === "true" ||
+          (head?.value.toLowerCase() === "exit" && arg?.value === "0" && !arg.dynamic));
+        if (segment.before === "||" && literalSuppression && /^(?:true\b|exit\s+0\b)/i.test(segment.text)) {
+          for (let index = listStart; index < orEnd; index++) segments[index]!.suppressed = true;
+        }
         segments.push(segment);
         segment = newSegment(after);
-      } else if (after !== "\n" || segment.before === undefined) {
+      } else if (groupEnded || after !== "\n" && after !== undefined) {
+        if (groupEnded && segments.length) segments.at(-1)!.after = after;
         segment = newSegment(after);
       }
+      groupEnded = false;
+    };
+    const group = (end: ")" | "}") => {
+      const before = segment.before;
+      const body = this.scan(depth + 1, end);
+      if (body.segments.length) {
+        body.segments[0]!.before = before;
+        body.segments[0]!.groupEntry = true;
+      }
+      const gate = before === "&&" ? segments.at(-1) : undefined;
+      for (const child of body.segments) {
+        if (gate) (child.gates ??= []).push(gate);
+        child.optional ||= optional();
+        child.orRight ||= orRight;
+        segments.push(child);
+      }
+      groupEnded = true;
+      start = this.pos;
+    };
+    const functionBody = () => {
+      segment.header = true;
+      segment.nested.push(this.scan(depth + 1, "}"));
+      flush();
+      start = this.pos;
     };
 
     while (!this.unreadable && this.pos < this.limit) {
@@ -365,32 +420,28 @@ class ShellScanner {
         flush();
         cases[cases.length - 1] = "body";
         start = ++this.pos;
-      } else if (c === stop && (stop !== ")" || groups === 0) && (stop !== "}" || braces === 0 && segment.words.length === 0 && this.braceEnd())) {
+      } else if (c === stop && (stop !== "}" || segment.words.length === 0 && this.braceEnd())) {
         flush();
         this.pos++;
         if (pending.length) this.unreadable = true;
         return { segments, unreadable: this.unreadable };
-      } else if (c === "}" && braces > 0 && segment.words.length === 0 && this.braceEnd()) {
-        braces--;
-        start = ++this.pos;
       } else if (c === "(" || c === ")") {
         const signature = /\([ \t]*\)[ \t\n]*\{/y;
         signature.lastIndex = this.pos;
         if (c === "(" && segment.words.length > 0 && isFunctionHeader(segment.words) && signature.test(this.source)) {
-          segment.header = true;
-          flush();
           this.pos = signature.lastIndex;
-          this.scan(depth + 1, "}");
-          start = this.pos;
+          functionBody();
         } else if (c === "(" && this.at("((")) {
           this.take("(");
           this.enclosed(segment, depth, ")");
           if (segment.words.length === 0) segment.header = true;
+        } else if (cases.at(-1) === "pattern") {
+          this.pos++;
+        } else if (c === "(" && segment.words.length === 0) {
+          this.pos++;
+          group(")");
         } else {
-          if (cases.at(-1) !== "pattern") groups += c === "(" ? 1 : -1;
-          if (groups < 0) this.unreadable = true;
-          flush();
-          start = ++this.pos;
+          this.unreadable = true;
         }
       } else {
         const redirect = this.redirect(segment, depth, stop);
@@ -401,11 +452,25 @@ class ShellScanner {
         const after = CONNECTORS.find((operator) => this.at(operator));
         if (after !== undefined && !(after === "|" && cases.at(-1) === "pattern")) {
           if (cases.at(-1) === "pattern") segment.header = true;
-          if (after === ";" && (this.at(";;") || this.at(";&"))) {
-            if (cases.at(-1) === "body") cases[cases.length - 1] = "pattern";
-          }
+          const caseEnd = after === ";" && (this.at(";;") || this.at(";&"));
+          const continued = after === "\n" && !groupEnded && segment.words.length === 0 && !segment.redirect &&
+            (segment.before === "&&" || segment.before === "||" || segment.before === "|" || segment.before === "|&");
           flush(after);
+          if (after === "||" && !orRight) {
+            orEnd = segments.length;
+            for (let index = listStart; index < orEnd; index++) segments[index]!.orLeft = true;
+            orRight = true;
+          }
+          if (!continued && (after === ";" || after === "\n" || after === "&")) {
+            listStart = segments.length;
+            orRight = false;
+          }
           this.take(after);
+          if (caseEnd && cases.at(-1) === "body") {
+            cases[cases.length - 1] = "pattern";
+            if (this.char === ";" || this.char === "&") this.pos++;
+            if (this.char === "&") this.pos++;
+          }
           if (after === "\n") {
             for (const { doc, owner } of pending) this.readHeredoc(doc, owner, depth);
             pending.length = 0;
@@ -420,25 +485,36 @@ class ShellScanner {
             break;
           }
           if (word.masked === "{" && (segment.words.length === 0 || isFunctionHeader(segment.words) && segment.words[0]!.value === "function")) {
-            if (segment.words.length) {
-              segment.header = true;
-              flush();
-              this.scan(depth + 1, "}");
-            } else braces++;
-            start = this.pos;
+            if (segment.words.length) functionBody();
+            else group("}");
             continue;
           }
-          if (segment.words.length === 0 && word.masked === "case") cases.push("heading");
+          if (segment.words.length === 0) {
+            if (word.masked === "case") cases.push("heading");
+            if (word.masked === "if") controls.push("fi");
+            if (["for", "while", "until", "select"].includes(word.masked)) controls.push("done");
+            if (word.masked === "fi" || word.masked === "done") {
+              if (controls.at(-1) === word.masked) controls.pop();
+              continue;
+            }
+            if (word.masked === "esac") {
+              cases.pop();
+              continue;
+            }
+            if (["if", "elif", "else", "then", "while", "until", "do"].includes(word.masked) && cases.at(-1) !== "pattern") {
+              start = this.pos;
+              continue;
+            }
+          }
           if (word.masked === "in" && cases.at(-1) === "heading") {
             cases[cases.length - 1] = "pattern";
             segment.header = true;
           }
-          if (segment.words.length === 0 && word.masked === "esac") cases.pop();
           segment.words.push(word);
         }
       }
     }
-    if (stop !== undefined || pending.length || groups !== 0 || braces !== 0) this.unreadable = true;
+    if (stop !== undefined || pending.length || cases.length) this.unreadable = true;
     if (!this.unreadable) flush();
     return { segments, unreadable: this.unreadable };
   }
@@ -446,4 +522,8 @@ class ShellScanner {
 
 export function scanShell(command: string, depth = 0): ShellInput {
   return new ShellScanner(command).scan(depth);
+}
+
+export function shellWordEnd(source: string, start: number): number {
+  return new ShellScanner(source).wordEnd(start);
 }

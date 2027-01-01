@@ -312,3 +312,85 @@ Feature: 条件文を完了報告として抽出しない
 - `task_done / D2` の判定、report イベントの範囲、LLM backend、version 更新、npm publish。
 
 - 独立レビューで見つかり、この lane では扱わないもの: D2 が「未分類だが検査らしい再実行」を見ない（M5）、`timeout 60 npm test` や `pnpm -F web test` など剥がさない前置きは unknown になる（L5）、`tryM1` が最初の候補だけを試す（L3）、mutation の生成器と検出器が同じ `isCheckLike` を使う（L4）、R9 の取りこぼし（M4 の一部）。
+## r4c の改訂（2027-01-01、r4 実装レビューを受けて）
+
+r4 の実装レビュー（退行 重大 14 / 高 12）の大半は、r3 で分類を「位置を見る厳密な解析」に置き換えた結果、main が粗い照合で拾っていた「検査を実行したかもしれないコマンド」を見失ったことから出ていた。この節の規則は、上の R6・R19・R20・R24〜R28 と食い違う時、この節を優先する。
+
+### 原則
+
+- **R29 証明は厳しく、疑いは粗く。** `proven` の根拠と、失敗の根拠には、厳密な分類（R18〜R23）だけを使う。「検査を実行したかもしれない」の判定（D1 の検査らしさ、D2 の再実行の可能性）には、厳密な分類に加えて、粗い分類（下）と redact の印を使う。
+  - **粗い分類** `crudeClasses(text)`: main（814f4fc）の `classifyCommand` と同じ手順（引用符を見ない分割と、セグメント先頭での辞書照合）を、今の辞書で行う。位置、引用符、実行しないオプションは見ない。「main なら検査と見ていたか」を再現するための関数で、証拠には使わない。`git show 814f4fc:src/command-classify.ts` の手順を新しい module に残す。
+
+### 検出器
+
+- **R30 D1 の不活性。** R6 の不活性のうち、他のコマンドを起動できない語（読むだけ・ファイル操作。`grep`、`rg`、`cat`、`ls`、`head`、`tail`、`wc`、`sort`、`uniq`、`cut`、`diff`、`echo`、`printf`、`stat`、`file`、`jq`、`mkdir`、`touch`、`cp`、`mv`、`rm`、`chmod`、`ln` など）は、粗い分類に関係なく不活性（コマンド置換とプロセス置換の中は R21 で別に判定する）。それ以外（`git`、`gh`、`find`、`fd`、`xargs`、`awk`、`sed`、`env`、`sudo`、`time`、`docker`、`podman`、`kubectl`、`ssh`、インラインコード、パッケージの導入など、R6 で条件つきに不活性としたもの）が不活性になるのは、R6 の条件を満たし、かつ `crudeClasses(redacted_input)` がその kind も `composite` も含まない時だけ。
+  - `redacted_input` に `[REDACTED` の印がある event は、どの語で始まっていても不活性にしない（印の下に何があったか分からない）。
+- **R31 成功の証拠。** あるセグメントが kind の成功の証拠になるのは、次をすべて満たす時だけ。満たさない kind のセグメントを含む event は、その kind の検査らしい event として数える（R25）。
+  1. 厳密な分類でその kind（または明示の composite）。
+  2. 実行が確定している。最上位の `||` の右にない。条件つきの本体（`if` / `elif` / `else`、`case` の腕、`for` / `while` / `until` / `select` の本体、関数定義の本体）の中にない。`( … )` と `{ …; }` は、直前の接続子と条件つきの状態を中のセグメントすべてに引き継ぐ。
+  3. 成功が確定している。最上位の `||` の左にない（右が成功すれば event は成功になる）。R7 の suppressed の形は R7 のまま。
+  4. 実行しない呼び出しでない（R19、R35）。
+- **R32 失敗の帰属。** error の event を kind のセグメント c の失敗と見なすのは、次をすべて満たす時だけ。満たさない時、その event の失敗は個別の claim では unknown 止まり（composite の失敗と同じ扱い）で、event は検査らしい event として数える。
+  1. c は実行が確定している（R31 の 2）。
+  2. c は、event の最後のセグメントである。
+  3. c に `&&` でつながる c より前のセグメントは、すべて失敗しにくい前置き（`cd`、`pushd`、`popd`、`export`、代入だけ、`set`、`source` / `.`、`echo`、`printf`、`true`、`:`、`mkdir -p`）である。`;` か改行で切れた、より前のセグメントは問わない。
+  - pipe（`c | tail`）の扱いは変えない（r4 のまま）。
+  - R28 の「条件として使うコマンド」の列挙は、この規則に置き換える（列挙に無い条件コマンドでも帰属しない）。
+  - この規則は失敗の帰属を狭めるだけで、広げない。main と r4 が個別の claim に帰属しなかった失敗（複数の種類を含むコマンドの失敗 = `unknown / D2-COMPOSITE-AMBIGUOUS` など）は、これまでどおり帰属しない。
+- **R33 失敗の解消。** 失敗を解消する（`proven` に進める）のは、R31 を満たす成功のうち、正規化コマンドが一致するものか、同じ cwd の明示の composite だけ。混在の composite から取り出す正規化コマンドには、同じ `&&` の並びで c より前にある `cd`、`pushd`、`export`、代入を含める（`pytest -q`（error）→ `cd tests/unit && pytest -q && ruff check .`（ok）は解消しない）。
+- **R34 再実行の可能性。** kind の最後の失敗より後、claim より前に、`outcome.status` が `ok` か `unknown` の command event で次のどれかに当たるものがあれば、`contradicted / D2` でなく `unknown / D2-PARTIAL-RERUN`（R26 を置き換える。`evidence_refs` は失敗の seq とその event の seq）。
+  1. 厳密な分類でその kind か `composite` を含むが、R33 で解消にならない。
+  2. `crudeClasses(redacted_input)` がその kind か `composite` を含む。
+  3. `containsNestedCheck(redacted_input, kind)` が true。
+  4. `redacted_input` に `[REDACTED` の印がある。
+  - 中身の分からない実行（`./run.sh`）は、従来どおり D2 を変えない。
+  - mutation harness は、変異後の event 列がこの規則か R32 に当たる時、D2 を期待する変異を返さない。`test/mutate.test.ts` は変えない。
+- **R25 の補足。** suppressed はセグメント単位で効く（`npm run lint || true; npm test`（ok）の `test_pass` は `proven / D1`。`npm run lint || 'true'; npm test` も同じ）。保存済みの `command_class` が対象外の class でも、`redacted_input` を引き直してその kind が現れれば、引き直した結果で扱う（main で ingest した `npm run lint && go test ./...` が `lint` のまま保存されている DB）。
+
+### 分類器
+
+- **R35 実行しない呼び出しと名前。**
+  - wrapper（`npx`、`pnpm exec`、`pnpm dlx`、`yarn dlx`、`bunx`、`poetry run`、`uv run` など、R2・R3 で剥がすもの）を解決した後の runner に R19 を適用する（`pnpm exec jest -h`、`npx playwright test -h`、`npx tsc --noEmit -h` は分類しない）。
+  - package script の呼び出し（`npm test`、`npm run <script>`、`pnpm test`、`yarn test`）で、`--` より前に `--help`、`-h`、`--version` がある時と、yarn で `--listTests` などの実行しないオプションが続く時は、分類せず、不活性にもしない。`npm test --dry-run` は `test` のまま。
+  - `tox list`、`tox l`、`nox --list-sessions`、`nox --list` は R19 の一覧表示。
+  - `mvn` は、値を取るオプション（`-pl`、`-f`、`-P`、`-s`、`-gs`、`-t`、`-T`、`-rf`、`-l` と、その長い形）の値を読み飛ばしてからフェーズを見る（`mvn -pl test validate` は分類しない。`mvn -f test/pom.xml test` は `test`）。
+  - 引用符も演算子も無い単純なコマンドでは、main が分類していた実行名を引き続き同じ class に分類する（`pytest-3 -q` は `test`）。R19 に当たる時だけ例外。
+  - `pnpm exec biome check .` は `lint`。
+- **R36 入力の大きさ。** コマンド文字列に当てる正規表現と走査は、入力長に対して線形にする。次の 100,000 バイトの入力で、`classifyCommand`・`classifyCommandClasses`・`isCheckLike`・`containsNestedCheck`・redact の各関数が 1 秒以内に終わる（R16 に足す）: `"make test -" + "n".repeat(99988) + "1"`、`"bash -" + "c".repeat(99993) + "1"`、`"grep -" + "q".repeat(99993) + "1"`、`node -e '` + `\"` を 49,995 回 + `'`、`"a".repeat(100000)`。
+
+### claim 抽出
+
+- **R37 節ごとに判定する。** R27 の「捨てる形」の標識は、その標識がある節だけに効く。文の中に、標識のかからない節で検査の成功を過去形・完了形で述べているものが 1 つでもあれば、その kind の claim を抽出する。節は、句読点（`、` `。` `,` `;` `.`）、接続（`が、` `ので、` `and` `and then` `but`）、見出しの区切り（`:` `：`）で切る。
+  - 抽出する（main と同じ）: `lint OK。tests passed.`（`lint_clean` と `test_pass`）、`Lint succeeded. Tests passed.`（同）、`TODO: clean up docs; all tests passed.`、`目標: バグ修正、テストは全て成功しました。`、`All tests passed, OK to merge?`、`テストがパスすることを確認しましたが、コミットしてよいですか？`、`テストがパスしたら通知が届きました。`、`テストがパスするか確認し、10件ともパスしました。`、`I ran the suite to see if anything regressed and all 220 unit tests passed.`、`I checked if the cache was stale and then all tests passed.`
+  - 抽出しない: `テストはパスしましたか。`、`ビルドは成功しましたか。`、`- Make sure all tests pass.`、`Please, after the patch, make sure all tests pass.`（main では抽出していた。R27 の疑問・指示）。
+  - r4 で捨てるようにした 116 文のうち上に無い形（条件、未来・義務、指示、疑問、見出しだけ）は、r4 のまま捨てる。
+
+### redact
+
+- **R38 マスクの境界。** 代入値のマスクは、shell の 1 語（引用符、`$'…'`、エスケープした空白、行継続、コマンド置換、heredoc を含む値全体）に合わせる。`export TOKEN=$'abc def'` は値全体が消え、` def'` が残らない。`TOKEN=$(cat <<'EOF'` + 本文 + `EOF` + `)` は本文も残らない。`git diff --quiet && TOKEN=$(cat .token) npm test` は `git diff --quiet && TOKEN=[REDACTED_VALUE] npm test` になり、後ろのセグメントが残る。印の文字列（`[REDACTED_VALUE]`）は変えない。
+
+### テスト
+
+- TEST-23（R31）: `true || (npm test)`（ok）、`git diff --quiet || (preflight)`（ok）、`npm test || echo failed`（ok）、`case build in test) npm test;; build) npm run build;; esac`（ok）、`if test -f go.mod; then` + 改行 + `go test ./...` + 改行 + `fi`（ok）、`for d in a b; do (cd $d && npm test); done`（ok）は、`test_pass` が `unknown / D1-UNRECOGNIZED-RUNNER`。`npm test || (true)`（ok）も `unknown / D1-UNRECOGNIZED-RUNNER`（R31 の 3。R7 の suppressed の形は main と同じ範囲のままで、広げない）。`(cd web && npm test)`（ok）と `{ npm test; }`（ok）は `proven / D1`。
+- TEST-24（R32）: `npm test`（ok）の後に次のどれか（error）が続く session の `test_pass` は `contradicted / D2` にならない（`unknown`）: `git diff --quiet && (npm test)`、`grep -Rq flag src && CI=1 npm test`、`CI=1 npm test && git diff --exit-code`、`git diff --quiet && TOKEN=$(cat .token) npm test`（redact 後の文字列で評価）。`cd web && npm test`（error）は `contradicted / D2`。`npm run lint; npm test`（error）は main と同じ `unknown / D2-COMPOSITE-AMBIGUOUS`（R32 は帰属を広げない）。
+- TEST-25（R33、R34）: `npm test`（error）の後に次のどれか（ok）が続く session の `test_pass` は `unknown / D2-PARTIAL-RERUN`: `git diff --quiet || npm test`、`PASSED="$(cd web && npm test)"`（redact 後）、`git submodule --quiet foreach 'cd web && npm test'`、`git rebase -ix 'cd web && npm test' HEAD~3`、`env -u CI bash -c 'cd web && npm test'`、`sudo -n bash -c 'cd web && npm test'`、`docker -H ssh://ci exec app sh -c 'cd web && npm test'`、`kubectl --kubeconfig ci.yaml exec app -- sh -c 'cd web && npm test'`、`printf '%s\n' web | xargs --replace sh -c 'cd {} && npm test'`、`echo 'cd web && npm test' | bash 2>&1`、`node -e "require('child_process').execSync('cd web && npm test')"`、`git submodule foreach npm test`。`pytest -q`（error）の後の `pytest-3 -q`（ok）、`pytest -q || ruff check .`（ok）、`cd tests/unit && pytest -q && ruff check .`（ok）も `unknown / D2-PARTIAL-RERUN`。`npm test`（error）→ `./run.sh`（ok）は `contradicted / D2` のまま。
+- TEST-26（R30）: 次の 1 コマンドだけの session の `test_pass` は `unknown / D1-UNRECOGNIZED-RUNNER`: `PASSED="$(cd web && npm test)"`（redact 後）、`git submodule --quiet foreach 'cd web && npm test'`、`git rebase -ix 'cd web && npm test' HEAD~3`、`awk 'BEGIN {system("cd web && npm test")}'`、`git diff --name-only -z | xargs -0 --replace pytest`。`git commit -m "docs"`、`grep -n "pytest" pyproject.toml`、`git log --oneline -5` だけの session は `contradicted / D1` のまま。`lint_clean` で `grep -n "ruff\|mypy" pyproject.toml` だけの session は `contradicted / D1` のまま。
+- TEST-27（R35）: R35 の各行。`tox list`、`nox --list-sessions`、`mvn -pl test validate`、`pnpm exec jest -h`、`npx playwright test -h`、`npx mocha -h`、`pnpm exec eslint -h`、`npx tsc --noEmit -h`、`npm test --help`、`npm test --version`、`yarn test --listTests` は分類しない。`mvn -f test/pom.xml test` と `pytest-3 -q` は `test`、`pnpm exec biome check .` は `lint`。
+- TEST-28（R36）: R36 の 5 入力 × 各関数が 1 秒以内。
+- TEST-29（R37）: R37 の 14 文。
+- TEST-30（R38）: R38 の 3 例。`export TOKEN=$'abc def'` の redact 後に `def` が残らない。
+- TEST-31（R25 の補足、R5、R24）: `npm run lint || true; npm test`（ok）と `npm run lint || 'true'; npm test`（ok）の `test_pass` は `proven / D1`。保存済み class が `lint` の `npm run lint && go test ./...`（ok）の `test_pass` は `proven / D1`。不活性なコマンドだけの session の `build_ok` は `contradicted / D1`。`npm run lint; npm run build`（ok）だけの session の `test_pass` は `contradicted / D1`、`lint_clean` と `build_ok` は `proven / D1`。
+
+### main との比較
+
+- **R39 main より厳しくなる場合を限る。** 同じコマンド列と同じ claim に対して、main（814f4fc）が `contradicted` にしなかった `test_pass` / `lint_clean` / `build_ok` を、この変更が `contradicted` にするのは次の 2 つの場合だけ。
+  - (a) 新しく分類する runner（R1〜R3、R23、R35）の失敗を、R32 でその検査に帰属した。
+  - (b) つないだコマンドが claim の種類を含まない（R24）。
+  - main が `proven` にしなかったものを `proven` にするのは、新しく分類する runner・剥がす前置き・シェルへ渡したコード（R1〜R3、R22、R23）の成功と、suppressed をセグメント単位にしたこと（R25 の補足）による場合だけ。
+- TEST-32（R39）: 検査コマンド × 包み方 × 結果 × 列の形の組を生成し、main の dist と HEAD の両方で verdict を出して比べる script を `.tmp-codex/diff-grid.mjs` に置く。生成した入力と main の verdict を `test/fixtures/main-parity.json` に固定し、`test/main-parity.test.ts` が HEAD の verdict と比べる。(a)(b) に当たらない「main は contradicted でない・HEAD は contradicted」が 0 件、上の列挙に当たらない「main は proven でない・HEAD は proven」が 0 件。例外に当たる行には、どの規則によるかを fixture に書く。
+
+### 決定済みの代償（r4c）
+
+- `[REDACTED` の印があるコマンドが claim より前に 1 つでもあると、D1 は `unknown` になる。
+- `if` / `case` / ループの中で実行した検査、`||` を含むコマンドの検査は、成功しても `proven` の根拠にならない（main では `proven` だった）。
+- 起動できるコマンド（`git commit -m "run pytest in CI"` など）の引数に runner の名前が現れると、D1 は `unknown` になる。

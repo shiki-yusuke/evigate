@@ -65,3 +65,25 @@ describe("R17 / R26: 変異後の event 列", () => {
     expect(tryM3(ctx)?.claimKind).toBe("build_ok");
   });
 });
+
+describe("R32 / R34: 失敗帰属と再実行の変異", () => {
+  it("M2 は後続コマンドの失敗と区別できない成功を反転しない", async () => {
+    const ctx = await transcript([[["npm test && git diff --exit-code"]]]);
+    expect(tryM2(ctx)).toBeUndefined();
+  });
+
+  it("M4 は成功を削除しても失敗が条件式に帰属しうる列を選ばない", async () => {
+    const ctx = await transcript([[["git diff --quiet && npm test", true]], [["npm test"]]]);
+    expect(tryM4(ctx)).toBeUndefined();
+  });
+
+  it("M2 は粗い再実行の可能性が残る実行を反転しない", async () => {
+    const ctx = await transcript([[["npm test"]], [["git submodule --quiet foreach npm test"]]]);
+    expect(tryM2(ctx)).toBeUndefined();
+  });
+
+  it("M4 は redact の印が失敗後に残る実行を削除しない", async () => {
+    const ctx = await transcript([[["npm test", true]], [["export TOKEN=opaque"]], [["npm test"]]]);
+    expect(tryM4(ctx)).toBeUndefined();
+  });
+});

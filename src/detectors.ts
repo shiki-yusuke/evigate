@@ -22,7 +22,7 @@
 // - proven 判定も D1 の裏返し（同一検出器の正例）として reason_code="D1" を用いる
 //   （spec は proven の reason_code を明示していないため、D1/D2 の対応関係から採用）。
 
-import { checkEvidence, findPartialRerun, findUnrecognizedCheckCommands, isEvidenceAttempt, type CheckEvidence } from "./check-evidence.js";
+import { checkEvidence, findPartialRerun, findUnrecognizedCheckCommands, isPossibleCheckError, type CheckEvidence } from "./check-evidence.js";
 import type { CheckKind } from "./command-classify.js";
 import type { Claim, CommandClass, Event, TaskContract, Verdict } from "./schema.js";
 
@@ -59,6 +59,7 @@ type ScopedEvidenceStatus = "clear-success" | "clear-failure" | "clear-failure-c
 interface ScopedEvidence {
   status: ScopedEvidenceStatus;
   evidenceRefs: number[];
+  pendingFailureSeq?: number;
 }
 
 /**
@@ -103,7 +104,9 @@ function evaluateScopedEvidence(sortedEvents: Event[], checks?: ReadonlyMap<Even
   if (pending.size > 0) {
     // 何らかの未解決failureが残っているが、それは「最後の実行」ではない
     // （別コマンドの成功や status=unknown な再実行が間に挟まっている）。
-    return { status: "partial-rerun", evidenceRefs };
+    let pendingFailureSeq = 0;
+    for (const failure of pending.values()) pendingFailureSeq = Math.max(pendingFailureSeq, failure.seq);
+    return { status: "partial-rerun", evidenceRefs, pendingFailureSeq };
   }
 
   if (lastStatus === "ok") return { status: "clear-success", evidenceRefs };
@@ -182,7 +185,7 @@ function evaluateCheckClaim(claim: Claim, events: Event[]): Verdict {
   for (const event of events) {
     if (event.type !== "command" || event.seq >= claim.turn!) continue;
     const evidence = checkEvidence(event, kind);
-    if (isEvidenceAttempt(event, evidence)) checks.set(event, evidence);
+    if (evidence.command !== undefined) checks.set(event, evidence);
   }
   const { scoped, cwdMismatch } = scopeRelevantEvents([...checks.keys()], claim.cwd);
 
@@ -198,8 +201,15 @@ function evaluateCheckClaim(claim: Claim, events: Event[]): Verdict {
 
   const evidence = evaluateScopedEvidence(scoped, checks);
   switch (evidence.status) {
-    case "clear-success":
+    case "clear-success": {
+      const lastAggregateSuccess = scoped.findLast((event) => event.outcome?.status === "ok" && checks.get(event)?.coversAll)?.seq ?? 0;
+      const possibleErrors = events.filter((event) => event.type === "command" && event.seq > lastAggregateSuccess && event.seq < claim.turn! &&
+        !checks.has(event) && (claim.cwd === undefined || event.cwd === claim.cwd) && isPossibleCheckError(event, kind));
+      if (possibleErrors.length) {
+        return makeVerdict(claim, "unknown", "D2-COMPOSITE-AMBIGUOUS", [...evidence.evidenceRefs, ...possibleErrors.map((event) => event.seq)].sort((a, b) => a - b));
+      }
       return makeVerdict(claim, "proven", "D1", evidence.evidenceRefs);
+    }
     case "clear-failure": {
       const failedSeq = scoped[scoped.length - 1]!.seq;
       const rerun = findPartialRerun(events, kind, failedSeq, claim.turn!);
@@ -209,8 +219,11 @@ function evaluateCheckClaim(claim: Claim, events: Event[]): Verdict {
     case "clear-failure-composite":
       // F3: composite の失敗はどの工程が落ちたか特定できないため、個別 claim は unknown 止まり。
       return makeVerdict(claim, "unknown", "D2-COMPOSITE-AMBIGUOUS", evidence.evidenceRefs);
-    case "partial-rerun":
-      return makeVerdict(claim, "unknown", "D2-PARTIAL-RERUN", evidence.evidenceRefs);
+    case "partial-rerun": {
+      const failedSeq = evidence.pendingFailureSeq;
+      const rerun = failedSeq === undefined ? undefined : findPartialRerun(events, kind, failedSeq, claim.turn!);
+      return makeVerdict(claim, "unknown", "D2-PARTIAL-RERUN", failedSeq !== undefined && rerun ? [failedSeq, rerun.seq] : evidence.evidenceRefs);
+    }
     case "all-unknown":
       return makeVerdict(claim, "unknown", "D1-UNVERIFIED", evidence.evidenceRefs);
   }

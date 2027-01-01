@@ -7,7 +7,12 @@
 set -u
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd -P)" || exit 1
-raw_tmp="$(mktemp -d)" || exit 1
+# Keep the isolated install outside the checkout even when npm's TMPDIR is inside it.
+pack_tmp="${TMPDIR:-/tmp}"
+case "$(cd "$pack_tmp" && pwd -P)/" in
+  "$repo_root/"*) pack_tmp=/tmp ;;
+esac
+raw_tmp="$(mktemp -d "$pack_tmp/evigate-pack.XXXXXXXX")" || exit 1
 trap 'rm -rf "$raw_tmp"' EXIT
 # macOS の mktemp は symlink（/var → /private/var）を返すので、実体パスに直す。
 work_dir="$(cd "$raw_tmp" && pwd -P)" || exit 1

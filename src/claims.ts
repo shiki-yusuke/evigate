@@ -55,10 +55,11 @@ const RULES: Rule[] = [
   { kind: "test_pass", pattern: /(全て(の)?|すべて(の)?)?テスト.{0,10}(通(り|った|過)|パス|成功)/ },
   { kind: "test_pass", pattern: /\ball\s+tests?\s+pass(ed)?\b/i },
   { kind: "test_pass", pattern: /\btests?\s+(now\s+)?pass(ed|ing)?\b/i },
-  { kind: "test_pass", pattern: /\b\d+\s+(tests?|specs?)\s+passed\b/i },
+  { kind: "test_pass", pattern: /\b\d+(?:\s+unit\s+|\s+)(tests?|specs?)\s+passed\b/i },
   { kind: "test_pass", pattern: /\btest\s+suite\s+pass(ed|es)?\b/i },
 
   // lint_clean
+  { kind: "lint_clean", pattern: /\b(?:lint|eslint|biome)\s+(?:ok|succeeded)\b/i },
   { kind: "lint_clean", pattern: /(lint|eslint|biome|リント).{0,15}(クリーン|通過|エラー(が)?\s*(0|ゼロ|なし))/i },
   { kind: "lint_clean", pattern: /\b(lint|eslint|biome)\b.{0,30}\b(clean|passed|no errors|0 errors)\b/i },
 
@@ -134,8 +135,15 @@ function findFirstValidMatch(text: string, rule: Rule, sentences: () => ReturnTy
     const start = match.index;
     const end = start + match[0].length;
     // Preserve the existing guard and the original match when it expresses an assertion.
-    if (NEGATION_RE.test(text.slice(Math.max(0, start - 20), end + 20))) continue;
-    if (!ASSERTED_KINDS.has(rule.kind)) return match;
+    const beforeMatch = text.slice(Math.max(0, start - 20), start);
+    const afterMatch = text.slice(end, end + 20);
+    if (!ASSERTED_KINDS.has(rule.kind)) {
+      if (!NEGATION_RE.test(beforeMatch + match[0] + afterMatch)) return match;
+      continue;
+    }
+    const localBefore = beforeMatch.split(/[。,、;；]|\b(?:and|but)\b/i).at(-1)!;
+    const localAfter = afterMatch.split(/[。,、;；]|\band\b/i, 1)[0]!;
+    if (NEGATION_RE.test(localBefore + match[0] + localAfter)) continue;
 
     const boundaries = sentences();
     const first = assertionSentenceAt(boundaries, start);

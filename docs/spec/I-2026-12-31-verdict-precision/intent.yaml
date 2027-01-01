@@ -14,6 +14,9 @@ intent:
     - "完了を報告する文（「テストがパスすることを確認しました」「All tests pass.」など）からは、従来どおり claim を抽出する"
     - "npm pack した tarball を空のディレクトリに install して evigate を実行しても、辞書ファイルの欠落で落ちない"
     - "変更前から存在するテストは、期待値を書き換えずにすべて通る"
+    - "&& や ; でつないだコマンドは、含まれる種類の claim だけの証拠になる（lint と build だけをつないだコマンドは test_pass の証拠にならない）。preflight のように辞書が単独で composite と決めているコマンドは、従来どおり 3 種類の証拠になる"
+    - "|| や条件として使うコマンドの短絡、if / case / ループの本体のように、実行されたと確定できないセグメントの結果は、成功の証拠にも contradicted の根拠にも使わない"
+    - "main（814f4fc）で contradicted にならなかったコマンド列が、この変更で contradicted になるのは、新しく分類する runner が失敗した場合と、つないだコマンドが claim の種類を含まない場合だけである"
   non_goal:
     - "exit code が pipe や逐次実行で隠れた検査を proven の根拠から外すこと（pipefail の解析を取り込む次の lane で行う）"
     - "task_done / D2 の判定を変えること（実ログの 1 件は真偽を確定できなかった）"

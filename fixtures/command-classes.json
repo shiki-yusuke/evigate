@@ -52,7 +52,7 @@
     "^pylint(?=[\\s:]|$)",
     "^npx\\s+biome\\s+check(?=[\\s:]|$)",
     "^biome\\s+(lint|ci)(?=[\\s:]|$)",
-    "^pnpm\\s+exec\\s+(eslint|biome)(?=[\\s:]|$)",
+    "^pnpm\\s+exec\\s+(?:eslint|biome\\s+(?:check|ci|lint))(?=[\\s:]|$)",
     "^pnpm\\s+run\\s+lint(?=[\\s:]|$)",
     "^yarn\\s+lint(?=[\\s:]|$)",
     "^golangci-lint\\s+run(?=[\\s:]|$)",
@@ -85,5 +85,7 @@
   "composite": {
     "patterns": ["^preflight\\b"],
     "expandsTo": ["test", "lint", "build"]
-  }
+  },
+  "_legacyComment": "Each count identifies the leading patterns already in 814f4fc. Append new patterns after this prefix.",
+  "legacyPrefixCounts": {"test": 10, "lint": 6, "build": 6}
 }

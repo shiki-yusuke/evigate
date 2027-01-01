@@ -23,7 +23,7 @@
 // detectors.ts, and only at evaluation time -- never during generation.
 
 import type { CheckKind } from "../command-classify.js";
-import { checkEvidence, findPartialRerun, findUnrecognizedCheckCommands, isEvidenceAttempt } from "../check-evidence.js";
+import { checkEvidence, findPartialRerun, findUnrecognizedCheckCommands } from "../check-evidence.js";
 import type { Claim, CommandClass, Event, Verdict } from "../schema.js";
 
 export type { CheckKind };
@@ -273,7 +273,8 @@ export function tryM2(ctx: TranscriptContext): MutationOutput | undefined {
     const kind = candidate.claim.kind as CheckKind;
     if (checkEvidence(last, kind).command === undefined) continue;
     const failed = { ...last, outcome: { ...last.outcome, status: "error" as const } };
-    if (checkEvidence(failed, kind).uncertainExecution) continue;
+    const failure = checkEvidence(failed, kind);
+    if (failure.command === undefined || failure.ambiguousFailure || failure.uncertainExecution) continue;
     if (findPartialRerun(ctx.events, kind, last.seq, candidate.claim.turn!)) continue;
     const resultLine = last.evidence_ref.tool_result_source_line;
     if (resultLine === undefined) continue;
@@ -317,7 +318,7 @@ export function tryM3(ctx: TranscriptContext): MutationOutput | undefined {
     (k) => findUnrecognizedCheckCommands(ctx.events, k, rep.seq).length === 0,
   );
   const kind = kinds.find((kind) => !ctx.events.some((event) =>
-    event.type === "command" && isEvidenceAttempt(event, checkEvidence(event, kind)),
+    event.type === "command" && checkEvidence(event, kind).command !== undefined,
   ));
   if (!kind) return undefined;
 
@@ -360,7 +361,7 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     if (failure.command === undefined || failure.ambiguousFailure || failure.uncertainExecution) continue;
     if (checkEvidence(last, kind).command === undefined) continue;
     const remaining = ctx.events.filter((event) => !targetLines.includes(event.evidence_ref.tool_use_source_line ?? -1));
-    if (findPartialRerun(remaining, kind, secondLast.seq, c.claim.turn!)) continue;
+    if (!remaining.includes(secondLast) || findPartialRerun(remaining, kind, secondLast.seq, c.claim.turn!)) continue;
     return {
       operator: "M4",
       claimKind: c.claim.kind,

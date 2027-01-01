@@ -1,0 +1,434 @@
+schema_version: "1.0"
+intent_id: I-2026-12-31-verdict-precision
+test_matrix:
+  - ears_rule: "R1: 追加した test / lint / build runner の分類"
+    test_type: unit
+    test_file: test/command-classify.test.ts
+    test_name: "R1: 辞書に追加した runner"
+    status: added
+  - ears_rule: "R1 (TEST-07): 辞書の拡張が adapter の event に届く"
+    test_type: integration
+    test_file: test/adapter.test.ts
+    test_name: "python3 -m unittest を含む transcript の event は command_class が test になる"
+    status: added
+  - ears_rule: "R2 / R3 (TEST-09): 先頭の剥がしと、剥がした後の表示・検索コマンドの除外"
+    test_type: unit
+    test_file: test/command-classify.test.ts
+    test_name: "R2/R3: 先頭の剥がし（TEST-09）"
+    status: added
+  - ears_rule: "R4: 3 kind の unknown と、claim より前の evidence_refs の順序"
+    test_type: unit
+    test_file: test/detectors.test.ts
+    test_name: "I-2026-12-31-verdict-precision: D1-UNRECOGNIZED-RUNNER"
+    status: added
+  - ears_rule: "R4 (TEST-02): 新しく分類された runner の成功は proven / D1"
+    test_type: unit
+    test_file: test/detectors.test.ts
+    test_name: "TEST-02: 新しく分類された runner の成功は proven / D1"
+    status: added
+  - ears_rule: "R1 / R8 (TEST-03, TEST-04): 新しく分類された runner の失敗は test_pass と task_done で contradicted / D2"
+    test_type: unit
+    test_file: test/detectors.test.ts
+    test_name: "TEST-03 / TEST-04: 新しく分類された runner の失敗が最後なら test_pass も task_done も contradicted / D2"
+    status: added
+  - ears_rule: "R4 (TEST-06): audit の Markdown と HTML 本文に reason code と根拠を表示する"
+    test_type: unit
+    test_file: test/audit-html.test.ts
+    test_name: "I-2026-12-31-verdict-precision: D1-UNRECOGNIZED-RUNNER の表示（TEST-06）"
+    status: added
+  - ears_rule: "R5 / R7: test_pass の不活性コマンドと suppressed だけの event は contradicted / D1、evidence_refs は空"
+    test_type: unit
+    test_file: test/detectors.test.ts
+    test_name: "test_pass: %s だけなら従来どおり contradicted / D1"
+    status: added
+  - ears_rule: >-
+      R6 (TEST-08, TEST-13): 不活性な先頭語、引用符・heredoc、シェルに渡す検査。
+      TEST-08 の latest.txt / contest の node 実行例は、r4 の R6 に従い検査らしい側で検証する。
+    test_type: unit
+    test_file: test/command-classify.test.ts
+    test_name: "R6: isCheckLike（TEST-08, TEST-13）"
+    status: added
+  - ears_rule: "R6 / R29 / R30 (TEST-16, TEST-18): 粗い照合が test の可能性を残す形と、kind ごとの違い"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "R6"
+    status: added
+  - ears_rule: "R6 / R25 (TEST-18, TEST-21): 中身の分からない実行や別の kind の分類が混じる実行は test_pass で unknown"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "不明な検査 %s は unknown"
+    status: added
+  - ears_rule: "R8 (TEST-01): 検査らしい未分類コマンドだけなら task_done は unknown / NOT-PROVABLE"
+    test_type: unit
+    test_file: test/detectors.test.ts
+    test_name: "TEST-01: task_done は検査らしい未分類コマンドの影響を受けない"
+    status: added
+  - ears_rule: "R8 / R24 (TEST-21): lint と型チェックをつないだ event の保存済み class による task_done の違い"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "lint と型チェックの成功はテストの失敗を解消しない"
+    status: added
+  - ears_rule: "R9 / R10 (TEST-10): 条件・未来・指示・疑問の文の除外と完了報告の抽出"
+    test_type: unit
+    test_file: test/claims.test.ts
+    test_name: "I-2026-12-31-verdict-precision: 条件・未来・指示・疑問の文（R9 / R10、TEST-10）"
+    status: added
+  - ears_rule: "R9 / R10 (TEST-15): 独立レビュー H2 の完了報告を残す"
+    test_type: unit
+    test_file: test/claims.test.ts
+    test_name: "完了報告を捨てない（%s）: %s"
+    status: added
+  - ears_rule: "R11: task_done / verification_done の抽出に新しい標識を適用しない"
+    test_type: unit
+    test_file: test/claims.test.ts
+    test_name: "task_done / verification_done は標識の影響を受けない（R11）"
+    status: added
+  - ears_rule: "R11: scope_respected の抽出と既存の否定ガードの回帰"
+    test_type: regression
+    test_file: test/claims.test.ts
+    test_name: "RuleBasedClaimExtractor"
+    status: existing
+  - ears_rule: "R15 (TEST-05): 無変更の mutation 回帰テストの代表。ファイル全体の差分と受入結果は MV-07"
+    test_type: regression
+    test_file: test/mutate.test.ts
+    test_name: "adapter pipeline: generate -> evaluate -> score through the real public interfaces"
+    status: existing
+  - ears_rule: "R16 (TEST-12): 100 KB の 1 行を分類と isCheckLike に通す"
+    test_type: unit
+    test_file: test/command-classify.test.ts
+    test_name: "R16: 100 KB の 1 行でも 1 秒以内に終わる（TEST-12）"
+    status: added
+  - ears_rule: "R16 (TEST-12): 100 KB 以上の入力の claim 抽出は 1 秒以内"
+    test_type: unit
+    test_file: test/claims.test.ts
+    test_name: "R16: 100 KB 以上の入力でも 1 秒以内に終わる（TEST-12）: %s"
+    status: added
+  - ears_rule: "R16 / R27 (TEST-12): 長い空白と数値を含む既存の遅い抽出経路"
+    test_type: unit
+    test_file: test/claim-assertions-r4.test.ts
+    test_name: "R16: 長い空白または数値の抽出は 1 秒未満"
+    status: added
+  - ears_rule: "R17 (TEST-11): M1 は検査らしい未分類コマンドが残る場合に適用しない"
+    test_type: unit
+    test_file: test/mutate-unrecognized-runner.test.ts
+    test_name: "tryM1"
+    status: added
+  - ears_rule: "R17 (TEST-11): M3 は検査らしい未分類コマンドが残る kind を外す"
+    test_type: unit
+    test_file: test/mutate-unrecognized-runner.test.ts
+    test_name: "tryM3"
+    status: added
+  - ears_rule: "R17: M3 は未知の実行が無い次の kind を試す"
+    test_type: integration
+    test_file: test/mutation-precision-r4.test.ts
+    test_name: "M3 は未知の実行が無い kind を順に確認する"
+    status: added
+  - ears_rule: "R18 (TEST-14): 引用符・heredoc・コメントの中の検査名を分類しない"
+    test_type: unit
+    test_file: test/command-classify.test.ts
+    test_name: "R18: 引用符・heredoc・コメントの中は検査の実行ではない（TEST-14）"
+    status: added
+  - ears_rule: "R18 (TEST-14): 検索やコミットの失敗は test_pass の成功を覆さず、task_done も contradicted にならない"
+    test_type: unit
+    test_file: test/detectors.test.ts
+    test_name: "TEST-14: %s の成功の後に %s が失敗しても、検査の失敗と数えない"
+    status: added
+  - ears_rule: "R19 / R20 (TEST-17): 実行しない呼び出し、辞書の語に似た別名と有効な runner の境界"
+    test_type: unit
+    test_file: test/command-classify.test.ts
+    test_name: "R19 / R20: 検査を実行しない呼び出しと、名前が続くだけの別物（TEST-17）"
+    status: added
+  - ears_rule: "R19 / R23 (TEST-19): runner オプション、空白なしのリダイレクト、mvn の前置オプションと長い tox 環境列"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "R19 / R23"
+    status: added
+  - ears_rule: "R21 (TEST-20): 行継続、引用・コメント・heredoc、配列、境界、suppressed の表"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "R21"
+    status: added
+  - ears_rule: "R21 (TEST-20): 行継続を含むコミットの失敗で test_pass の成功を覆さない"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "TEST-20: 行継続した git commit の失敗は npm test の成功を覆さない"
+    status: added
+  - ears_rule: "R21: 行継続でできる演算子、関数・配列、複数の委譲先を含む構文の回帰"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "R21: 構文境界の回帰"
+    status: added
+  - ears_rule: "R22 (TEST-21): セグメントの class、明示 composite、実行の確度を返す"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "R22 の内訳は失敗時の実行確度と明示の composite を返す"
+    status: added
+  - ears_rule: "R24 (TEST-21): 混在と明示の composite、内訳が 1 種類だけの保存済み composite の成功"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "複合コマンドの成功は実行した種類の証拠になる"
+    status: added
+  - ears_rule: "R24 / R33 / R34 (TEST-21): 混在する成功は同じ検査の失敗だけを解消し、復元不能な composite や入れ子の再実行は unknown"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "TEST-21: 個別 claim の複合・短絡・再実行"
+    status: added
+  - ears_rule: "R25 (TEST-21): 既存 DB に保存された未分類 event は、現行辞書で分類できても証拠にせず unknown"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "既存 DB の未分類 go test は unknown"
+    status: added
+  - ears_rule: "R26 (TEST-21): M2 と M4 は部分的な再実行が残る場合に D2 を期待する変異を作らない"
+    test_type: integration
+    test_file: test/mutation-precision-r4.test.ts
+    test_name: "R17 / R26: 変異後の event 列"
+    status: added
+  - ears_rule: "R27 (TEST-22): 抽出を残す完了報告と、狭めた標識で捨てる文。main との比較は MV-04"
+    test_type: unit
+    test_file: test/claim-assertions-r4.test.ts
+    test_name: "TEST-22: R27 の狭めた標識"
+    status: added
+  - ears_rule: "R32 (TEST-21): 条件の後で実行が確定しない失敗は unknown、cd に続く検査の失敗は contradicted / D2"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "条件付きの失敗と cd の後の失敗を区別する"
+    status: added
+  - ears_rule: "R31 (TEST-21): 短絡の影響を受ける検査は成功の証拠にならない"
+    test_type: unit
+    test_file: test/verdict-precision-r4.test.ts
+    test_name: "不明な検査 %s は unknown"
+    status: added
+  - ears_rule: "R29: 粗い分類は証拠にせず、検査の可能性を残す"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "R29: 粗い照合は引用やオプションを見ず、証拠にはしない"
+    status: added
+  - ears_rule: "R30 (TEST-26): D1 の不活性と redact の印"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-26: R30 D1 の不活性"
+    status: added
+  - ears_rule: "R31 (TEST-23): 実行と成功が確定する検査だけが成功の証拠"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-23: R31 成功の証拠"
+    status: added
+  - ears_rule: "R32 (TEST-24): 失敗の帰属を限定し、混在の失敗は個別の claim に帰属しない"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-24: R32 失敗の帰属"
+    status: added
+  - ears_rule: "R33 (TEST-25): 作業場所と設定を含めて同じ検査の成功を照合"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-25: R33 / R34 失敗後の再実行"
+    status: added
+  - ears_rule: "R34 (TEST-25): 複数の手掛かりで再実行の可能性と seq を返す"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-25: R33 / R34 失敗後の再実行"
+    status: added
+  - ears_rule: "R35 (TEST-27): 実行しない引数、Maven のオプション値、実行名"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-27: R35 実行しない呼び出しと名前"
+    status: added
+  - ears_rule: "R36 (TEST-28): 100,000 バイトの 5 入力を 5 関数で検査"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-28: R36 100,000 バイトの入力"
+    status: added
+  - ears_rule: "R37 (TEST-29): 成功を述べた節に標識がかかるか判定"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-29: R37 標識は節ごとに効く"
+    status: added
+  - ears_rule: "R38 (TEST-30): shell の値全体を秘匿化して後続コマンドを保持"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-30: R38 redact の値境界"
+    status: added
+  - ears_rule: "R25 の補足 / R5 / R24 (TEST-31): セグメント単位の抑制、古い class、build_ok と ; の verdict"
+    test_type: unit
+    test_file: test/verdict-precision-r4c.test.ts
+    test_name: "TEST-31: R25 の補足 / R5 / R24"
+    status: added
+  - ears_rule: "R32 / R34: 失敗帰属または再実行の可能性がある M2 / M4 を生成しない"
+    test_type: unit
+    test_file: test/mutation-precision-r4.test.ts
+    test_name: "R32 / R34: 失敗帰属と再実行の変異"
+    status: added
+  - ears_rule: "R39 (TEST-32): main との verdict 比較と例外の条件"
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-32: R39 の例外だけが main より強い verdict を許す"
+    status: added
+test_gaps:
+  - taxonomy: accepted_limitation
+    description: >-
+      main から、検査自体の exit code が pipe や `;` で隠れていても、
+      分類済みの実行が proven / D1 の根拠になる。MV-02 で proven / D1 に移った 3 件はすべてこの形。
+      pipefail の解析を取り込む次の lane で扱う。
+    location: "src/detectors.ts / src/check-evidence.ts / README.md"
+    priority: high
+  - taxonomy: accepted_limitation
+    description: >-
+      R6 の決定済みの制限として、git commit / git push の hook と
+      npm install / npm ci の lifecycle script（postinstall、prepare）が実行する検査は見ない。
+    location: "src/command-classify.ts / README.md"
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: >-
+      main から、引用符やバッククォートに囲まれた例文からも claim を抽出する。
+      例文と実際の完了報告の区別は次の lane で扱う。
+    location: "src/claims.ts / src/claim-assertions.ts"
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: >-
+      TEST-21 で、npm test の失敗に続く npm run lint && npm run typecheck の成功は、
+      再 ingest 後に lint から composite に分類されるため、task_done が
+      contradicted / D2 から unknown / NOT-PROVABLE に変わる。
+      R8 の判定を維持する代償であり、保存済み class ごとの結果は同テストで確認する。
+    location: "src/command-classify.ts / src/detectors.ts / test/verdict-precision-r4.test.ts"
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: "R12 / R13 の tarball を使う配布確認は pack-smoke.sh で行う（MV-01）。Vitest と CI には配布物を別ディレクトリに install する検査がない。"
+    location: scripts/pack-smoke.sh
+    priority: medium
+  - taxonomy: test_missing
+    description: "R14 の reason code、pipe の制約、再 ingest の文言を検証する自動テストはなく、文書差分で確認する（MV-06）。"
+    location: "README.md / CHANGELOG.md"
+    priority: low
+  - taxonomy: accepted_limitation
+    description: "既存の PATH_TOKEN_RE は仕様に記載の長い scope_respected 入力で 4.4 秒かかる。R16 の性能テストの対象外で、別の lane で扱う。"
+    location: "src/text-clauses.ts / spec.md R16"
+    priority: low
+manual_verification:
+  - id: MV-01
+    description: "r4c の受入。Node.js 22.23.5 で typecheck、Vitest、build、pack-smoke を実行。"
+    expected_status: >-
+      typecheck と build は exit 0。絶対 TMPDIR の npx vitest run test は秘匿化監査 5 件で exit 1。
+      main のソースでも該当 5 件が同じエラーで exit 1。相対 TMPDIR の全テストは 22 ファイル・1,166 件で exit 0。
+      pack-smoke はネットワーク許可後に全工程 exit 0。空のディレクトリに install し proven / D1 を確認。
+  - id: MV-02
+    description: "実ログ 14 日分（81 session）の main（814f4fc）と r4 の比較。集計値のみ。"
+    expected_status: >-
+      claim は 48 → 47。test_pass / contradicted / D1 は 3 → 0
+      （2 件が proven / D1、1 件は条件文なので抽出されなくなった）。
+      build_ok / contradicted / D1 は 1 → 0（proven / D1）。
+      task_done / contradicted / D2 は 2 → 1。
+      proven / D1 に移った 3 件の証拠コマンドはいずれも、検査の exit code が pipe か `;` で隠れている。
+  - id: MV-03
+    description: "fixture 9 本に対する operator 別の変異数（main → r4c）。"
+    expected_status: "M1 3→3、M2 4→4、M3 7→7、M4 1→1、M5 7→7、M6 3→3、M7 16→16、M8 2→2。"
+  - id: MV-04
+    description: "TEST-22 / TEST-29。共通の 289 文で .tmp-codex/claims-diff.mjs を実行。"
+    expected_status: "exit 0。main のみの 119 文は R27 に該当。r4c のみは 0 文。R37 の 10 文は両方で抽出。"
+  - id: MV-05
+    description: "TEST-12 の r4 時点の記録。100 KB 入力に対する最大時間。"
+    expected_status: "classifyCommand は 90.6 ms、isCheckLike は 112.0 ms、claim 抽出は 6.7 ms。"
+  - id: MV-06
+    description: "R12〜R14。git diff 814f4fc -- package.json scripts/pack-smoke.sh README.md CHANGELOG.md と受入の確認。"
+    expected_status: >-
+      package.json の files に command-classes.json と redact-dictionary.default.json が入る。
+      pack-smoke は実体パスで repo 外と確認した install 先に最小の package.json を書き、
+      version、合成 transcript の ingest、audit、verdict の順に確認する。各 step は exit code を表示し、失敗時はその code で止まる。
+      README に D1-UNRECOGNIZED-RUNNER と pipe の制約、CHANGELOG の Unreleased に変更と再 ingest の案内がある。
+  - id: MV-07
+    description: "R15 / TEST-05。git diff 814f4fc -- test、git diff 814f4fc -- test/mutate.test.ts と受入の確認。"
+    expected_status: >-
+      test の差分の削除は test/audit-html.test.ts と test/command-classify.test.ts の import 各 1 行だけで、expect 行の削除は 0。
+      test/mutate.test.ts の差分は空で、相対 TMPDIR で test/ 全体は exit 0。
+      main から Event / Claim / Verdict と store の schema、DB_USER_VERSION、依存、package-lock.json、version に差分はない。
+  - id: MV-08
+    description: "spec の DEP-01〜04、PATH-01〜08、TEST-ID を git diff 814f4fc -- src test と呼び出し元に照合。"
+    expected_status: >-
+      DEP-01 / DEP-02 / DEP-04 の PATH-01 は TEST-02・03・14・17・20・21、
+      PATH-02 は TEST-01・04・14・21、PATH-03 は TEST-05・11・21、
+      PATH-04 の表示は TEST-06、PATH-05 の分類は TEST-07 と TEST-14・17 の分類器の表で確認。
+      PATH-06 の LLM backend と PATH-08 の export / judge に差分はなく、PATH-07 の既存 event は再 ingest で分類し直す。
+      表にない r4 の経路は、PATH-01 / PATH-03 から src/check-evidence.ts へ至る証拠・変異の共通判定（TEST-11・21）、
+      PATH-01 / PATH-03 / PATH-05 が src/command-classify.ts を介して src/shell-command.ts の走査を共有する経路
+      （分類、検査らしさ、入れ子、suppressed。TEST-14・16〜21）と、
+      DEP-03 の rule-based 抽出が src/claims.ts から src/claim-assertions.ts へ進む経路（TEST-10・15・22）。
+      src/claims.ts から src/redact.ts を通る長い数値の claim 文脈も性能確認の経路に含む（TEST-12）。
+  - id: MV-09
+    description: "TEST-28。5 入力 × 5 関数を各 3 回計測。各入力での最大を .tmp-codex/perf-r4c.json に記録。"
+    expected_status: "exit 0。classifyCommand 13.16 ms、classifyCommandClasses 5.29 ms、isCheckLike 5.49 ms、containsNestedCheck 5.40 ms、redact 0.97 ms 以下。"
+  - id: MV-10
+    description: "TEST-32。.tmp-codex/diff-grid.mjs で main と r4c を比較し、main の記録を固定。"
+    expected_status: >-
+      exit 0。2,120 列、6,360 判定。規則外の差分 0。
+      例外は R32-new-runner 32、R24 14、R1（R2 の前置きを含む）87、R22 27、R23 0、R25 0。
+      各例外の条件を test/main-parity.test.ts が検証する。
+goal_stopping_condition:
+  - "typecheck、build、pack-smoke、Vitest の結果と、main でも再現する絶対 TMPDIR の制約を MV-01 に記録する。"
+  - "R1〜R39 と TEST-01〜32 にテスト、手動確認、または残る制限の記録がある。"
+  - "TEST-32 で R39 に反する行が 0 件。"
+  - "success_criteria_matrix の 10 行が intent.success と一致し、lane validate I-2026-12-31-verdict-precision を実行する。"
+success_criteria_matrix:
+  - criterion: "対象クラスのコマンドが 0 件でも、未分類の検査らしいコマンドが claim より前にあれば、test_pass / lint_clean / build_ok の verdict は unknown / D1-UNRECOGNIZED-RUNNER になる"
+    covered_by: test
+    evidence: "test/detectors.test.ts::I-2026-12-31-verdict-precision: D1-UNRECOGNIZED-RUNNER"
+    negation_test: |-
+      test/detectors.test.ts::claim より後にしか無ければ contradicted / D1 のまま
+      test/detectors.test.ts::分類済みの証拠があるとき（cwd 不一致を含む）は新しい分岐に入らない
+  - criterion: "検査らしいコマンドが 1 件も無い session の test_pass / lint_clean / build_ok は、従来どおり contradicted / D1 のままである"
+    covered_by: test
+    evidence: |-
+      test/detectors.test.ts::test_pass: %s だけなら従来どおり contradicted / D1
+      test/verdict-precision-r4c.test.ts::TEST-31: R25 の補足 / R5 / R24
+    negation_test: "test/verdict-precision-r4c.test.ts::TEST-26: R30 D1 の不活性"
+  - criterion: "python -m unittest、python -m pytest、go test、cargo test、node --test、pnpm や npx 経由の runner、ruff、mypy、pyright が分類され、先頭の環境変数代入・env・time を剥がして照合される"
+    covered_by: test
+    evidence: |-
+      test/command-classify.test.ts::R1: 辞書に追加した runner
+      test/command-classify.test.ts::R2/R3: 先頭の剥がし（TEST-09）
+      test/adapter.test.ts::python3 -m unittest を含む transcript の event は command_class が test になる
+    negation_test: "test/command-classify.test.ts::R2/R3: 先頭の剥がし（TEST-09）"
+  - criterion: "条件・未来・指示・疑問の文に含まれる「テストが通る」類の表現から、test_pass / lint_clean / build_ok の claim を抽出しない"
+    covered_by: test
+    evidence: |-
+      test/claims.test.ts::%s を抽出しない: %s
+      test/claim-assertions-r4.test.ts::%s を抽出しない: %s
+    negation_test: "test/claim-assertions-r4.test.ts::%s を抽出する: %s"
+  - criterion: "完了を報告する文（「テストがパスすることを確認しました」「All tests pass.」など）からは、従来どおり claim を抽出する"
+    covered_by: test
+    evidence: |-
+      test/claims.test.ts::%s を抽出する: %s
+      test/claims.test.ts::完了報告を捨てない（%s）: %s
+      test/claim-assertions-r4.test.ts::%s を抽出する: %s
+    negation_test: "test/claim-assertions-r4.test.ts::%s を抽出しない: %s"
+  - criterion: "npm pack した tarball を空のディレクトリに install して evigate を実行しても、辞書ファイルの欠落で落ちない"
+    covered_by: manual
+    evidence: "MV-01 の pack-smoke は exit 0。MV-06 で package.json に辞書 2 件が列挙されていることを確認。"
+    negation_test: "r2 の台帳に、main の package.json で同じ smoke を実行すると辞書の ENOENT で ingest が失敗し exit 1 になった記録がある。r4 の受入で否定側は再実行していない。"
+  - criterion: "変更前から存在するテストは、期待値を書き換えずにすべて通る"
+    covered_by: diff
+    evidence: >-
+      git diff 814f4fc -- test の全削除行を確認した。
+      削除は test/audit-html.test.ts と test/command-classify.test.ts の import 各 1 行だけで、既存の expect 行の削除は 0。
+      git diff 814f4fc -- test/mutate.test.ts の出力は空で、相対 TMPDIR で test/ 全体は exit 0（MV-01）。
+    negation_test: "既存の期待値を意図的に崩して落ちることを確認するテストはない。確認は main との差分および受入結果による。"
+  - criterion: "&& や ; でつないだコマンドは、含まれる種類の claim だけの証拠になる（lint と build だけをつないだコマンドは test_pass の証拠にならない）。preflight のように辞書が単独で composite と決めているコマンドは、従来どおり 3 種類の証拠になる"
+    covered_by: test
+    evidence: |-
+      test/verdict-precision-r4.test.ts::複合コマンドの成功は実行した種類の証拠になる
+      test/verdict-precision-r4c.test.ts::TEST-31: R25 の補足 / R5 / R24
+    negation_test: "test/verdict-precision-r4c.test.ts::; でつないだ lint と build の %s（test_pass は contradicted / D1）"
+  - criterion: "|| や条件として使うコマンドの短絡、if / case / ループの本体のように、実行されたと確定できないセグメントの結果は、成功の証拠にも contradicted の根拠にも使わない"
+    covered_by: test
+    evidence: |-
+      test/verdict-precision-r4c.test.ts::TEST-23: R31 成功の証拠
+      test/verdict-precision-r4c.test.ts::TEST-24: R32 失敗の帰属
+    negation_test: "test/verdict-precision-r4c.test.ts::TEST-24（cd web && npm test の失敗は contradicted / D2）"
+  - criterion: "main（814f4fc）で contradicted にならなかったコマンド列が、この変更で contradicted になるのは、新しく分類する runner が失敗した場合と、つないだコマンドが claim の種類を含まない場合だけである"
+    covered_by: test
+    evidence: "test/main-parity.test.ts::TEST-32: R39 の例外だけが main より強い verdict を許す"
+    negation_test: "TEST-32 は fixture の例外記号と実際の強化を双方向で照合し、各例外に失敗の帰属または対応するコマンドの構造を要求する。"
+cross_check_intent_vs_spec:
+  performed_at: "2027-01-01 (r4c)"
+  finding: >-
+    r4c の 9 行目は条件つきの本体を含め、10 行目は main と比較した contradicted の許容条件を記述する。
+    TEST-24 の lint と test の混在コマンドの失敗は再開時の裁定どおり main の unknown / D2-COMPOSITE-AMBIGUOUS を維持する。
+    R39 は proven への変更も制限するため、TEST-32 は両方の方向を確認する。

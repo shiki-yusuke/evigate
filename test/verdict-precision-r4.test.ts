@@ -41,11 +41,15 @@ describe("R6", () => {
     "npm init vitest",
     "cargo new test-crate",
     "go install golang.org/x/tools/gopls@latest",
-    "pytest --collect-only -q",
-    "tox -l",
     "make -n test",
   ])("TEST-16: どの kind でも不活性 %s", (command) => {
     for (const kind of KINDS) expect(isCheckLike(command, kind)).toBe(false);
+  });
+
+  it.each(["pytest --collect-only -q", "tox -l"])("R29/R30: 粗い照合では test の可能性を残す %s", (command) => {
+    expect(isCheckLike(command, "test_pass")).toBe(true);
+    expect(isCheckLike(command, "lint_clean")).toBe(false);
+    expect(isCheckLike(command, "build_ok")).toBe(false);
   });
 
   it.each([
@@ -122,7 +126,7 @@ describe("R6", () => {
     expect(isCheckLike("go install ./cmd/server", "build_ok")).toBe(true);
     for (const command of ["tox -e lint", "tox -e lint,mypy"]) {
       expect(isCheckLike(command, "lint_clean")).toBe(true);
-      expect(isCheckLike(command, "test_pass")).toBe(false);
+      expect(isCheckLike(command, "test_pass")).toBe(true);
     }
     expect(isCheckLike("tox -e lint,mypy", "build_ok")).toBe(true);
     expect(isCheckLike("tox -e py313,lint", "lint_clean")).toBe(true);
@@ -377,7 +381,7 @@ describe("TEST-21: 個別 claim の複合・短絡・再実行", () => {
     expect(classifyCommandClasses("test -f flag && npm test; preflight", true)).toEqual([
       { text: "test -f flag", commandClass: undefined, explicitComposite: false, executionCertain: true },
       { text: "npm test", commandClass: "test", explicitComposite: false, executionCertain: false },
-      { text: "preflight", commandClass: "composite", explicitComposite: true, executionCertain: false },
+      { text: "preflight", commandClass: "composite", explicitComposite: true, executionCertain: true },
     ]);
     expect(classifyCommandClasses("preflight")[0]).toMatchObject({ explicitComposite: true, executionCertain: true });
   });
