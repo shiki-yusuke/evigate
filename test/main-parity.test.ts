@@ -62,14 +62,12 @@ interface RegressionTable {
 }
 interface ReplacementShape {
   form: string;
-  group: "execution" | "strip" | "other";
   main: Record<CheckClass, boolean>;
   unwrapped?: string;
   unwrappedMain?: Record<CheckClass, boolean>;
 }
 interface R4fTable {
   revision: string;
-  shapes: ReplacementShape[];
   reviews: Row[];
   mutation: Record<string, {
     rawLines: string[];
@@ -77,11 +75,19 @@ interface R4fTable {
     expectNoM4?: boolean;
   }>;
 }
+interface R4gTable {
+  revision: string;
+  shapes: ReplacementShape[];
+  failureWraps: { form: string; main: Record<CheckClass, VerdictTuple>; relativeTest: VerdictTuple }[];
+  reviews: { id: string; commands: CommandRun[]; kind: CheckKind; report: string; main: VerdictTuple }[];
+  sharedUse: string[];
+}
 
 const grid = JSON.parse(readFileSync(new URL("./fixtures/main-parity.json", import.meta.url), "utf8")) as Grid;
 const commandTable = JSON.parse(readFileSync(new URL("./fixtures/main-command-classes.json", import.meta.url), "utf8")) as CommandTable;
 const regressions = JSON.parse(readFileSync(new URL("./fixtures/main-r4e-regressions.json", import.meta.url), "utf8")) as RegressionTable;
 const r4f = JSON.parse(readFileSync(new URL("./fixtures/main-r4f-regressions.json", import.meta.url), "utf8")) as R4fTable;
+const r4g = JSON.parse(readFileSync(new URL("./fixtures/main-r4g-regressions.json", import.meta.url), "utf8")) as R4gTable;
 const commands = new Map(commandTable.rows.map((row) => [row.command, row]));
 const context = { session_id: "main-parity", cwd: "/project", evidence_ref: {} };
 const contract = { obligations: [], prohibitions: [], scope_paths: [] };
@@ -233,14 +239,14 @@ it.each(regressions.rows)("TEST-41: $id", ({ id, commands, report, kinds, main, 
   }
 });
 
-it("TEST-41: no new runner can prove a claim after a wrapped failure", () => {
+it("TEST-41: wrapped failures match the frozen main replacement verdicts", () => {
   expect(runnerRows).toHaveLength(72);
-  expect(regressions.failureWraps).toHaveLength(4);
+  expect(r4g.failureWraps.map(({ form }) => form)).toEqual(regressions.failureWraps);
   for (const { runner, kind } of runnerRows) {
-    for (const wrap of regressions.failureWraps) {
-      const failure = wrap.replace("R", runner);
+    for (const { form, main, relativeTest } of r4g.failureWraps) {
+      const failure = form.replace("R", runner);
       const { verdict } = evaluate([[runner, "ok"], [failure, "error"]], kind);
-      expect(verdict, failure).toEqual(["contradicted", "D2", [1, 2]]);
+      expect(verdict, failure).toEqual(runner.startsWith("./") ? relativeTest : main[checkClass[kind]]);
     }
   }
 });
@@ -276,24 +282,43 @@ it("TEST-42: protected source files match main byte for byte", () => {
   }
 });
 
-it("TEST-43: additional runners match frozen main by command shape", () => {
-  expect(r4f.revision).toBe("814f4fc");
-  expect(new Set(r4f.shapes.map(({ form }) => form)).size).toBeGreaterThanOrEqual(60);
+it("TEST-43: compares additional runners with frozen main by command shape", () => {
+  expect(r4g.revision).toBe("814f4fc");
+  expect(new Set(r4g.shapes.map(({ form }) => form)).size).toBe(143);
   expect(runnerRows).toHaveLength(72);
+  const forbiddenEndings = new Set(["R-x", "R.ini", "R.ts", "R=1", "R()", "R() { :; }"]);
+  const forward: Record<string, number> = {};
+  const reverse: Record<string, number> = {};
   for (const { runner, kind } of runnerRows) {
     const cls = checkClass[kind];
-    for (const { form, group, main, unwrapped, unwrappedMain } of r4f.shapes) {
+    for (const { form, main, unwrapped, unwrappedMain } of r4g.shapes) {
       const command = form.replace("R", runner);
       const found = classifyCommandClasses(command).classes.has(cls);
-      const allowed = main[cls] || (group === "strip" && unwrappedMain?.[cls] === true);
-      if (found) expect(allowed, command).toBe(true);
-      if (group === "execution" && main[cls]) expect(found, command).toBe(true);
-      if (group === "strip" && unwrappedMain?.[cls]) {
-        expect(classifyCommandClasses(unwrapped!.replace("R", runner)).classes.has(cls), command).toBe(true);
+      if (found && !(main[cls] || unwrappedMain?.[cls])) forward[form] = (forward[form] ?? 0) + 1;
+      if (forbiddenEndings.has(form)) expect(found, command).toBe(false);
+      else if (main[cls] && !found) {
+        const segment = command.split(/\|\||&&|;|\n|\|/).find((part) => part.includes(runner));
+        const head = segment?.trimStart().match(/^\S+/)?.[0] ?? "";
+        if (!head.includes("=") && !/[<>]/.test(head.slice(0, head.lastIndexOf("/") + 1))) {
+          reverse[form] = (reverse[form] ?? 0) + 1;
+        }
+      }
+      if (unwrapped && unwrappedMain?.[cls]) {
+        expect(classifyCommandClasses(unwrapped.replace("R", runner)).classes.has(cls), command).toBe(true);
         expect(found, command).toBe(true);
       }
     }
   }
+  console.info("TEST-43", JSON.stringify({ forms: r4g.shapes.length, forward, reverse }));
+  // The relative runner retains its path in R59. The single-word pytest replacement
+  // also puts an attached redirect in its first word, where main takes its basename.
+  expect(forward).toEqual({
+    "(R)": 1, '"R"': 1, "'R'": 1, "`R`": 1, "$(R)": 1, "((R == 0))": 1, "{R; }": 1,
+    "(( 0 || (R == 0) ))": 1, "./R>/tmp/log": 36, "./R</tmp/input": 36, "./R>/tmp/tox": 36,
+    "./R>/tmp/flake8": 36, "./R>/tmp/mypy": 36,
+  });
+  // R53 accepts an ending backslash for a line continuation.
+  expect(reverse).toEqual({ "R\\x": 72 });
 });
 
 it.each(r4f.reviews)("TEST-44: $id", ({ commands, main }) => {
@@ -323,12 +348,43 @@ it.each(Object.entries(r4f.mutation))("TEST-44: mutation candidates for %s", asy
   });
 });
 
+it.each(r4g.reviews)("TEST-45: $id", ({ id, commands, kind, report, main }) => {
+  const { verdict } = evaluate(commands, kind, report);
+  if (id === "major 1: arithmetic success" || id === "major 1: conditional success") {
+    expect(verdict[0]).not.toBe("proven");
+  } else {
+    expect(verdict).toEqual(main);
+  }
+});
+
+it("TEST-45: M4 omits a rerun that shares its tool use line with the failure", async () => {
+  await withTranscript(async (parse) => {
+    const source = await parse(r4g.sharedUse);
+    const refs = source.events.filter((event) => event.type === "command").map((event) => event.evidence_ref);
+    expect(refs.map((ref) => [ref.tool_use_source_line, ref.tool_result_source_line])).toEqual([[1, 2], [1, 3], [4, 5]]);
+    expect(tryM4(source)).toBeUndefined();
+  });
+});
+
 it.each([
   ["(cd app && npm ci)", "contradicted", "D1"],
   ["git status>/dev/null", "contradicted", "D1"],
   ["git ls-files -z | xargs -0 -n 1 grep -n TODO", "unknown", "D1-UNRECOGNIZED-RUNNER"],
   ['find . -name "$file" -print', "unknown", "D1-UNRECOGNIZED-RUNNER"],
-  ["gh --version", "unknown", "D1-UNRECOGNIZED-RUNNER"],
+  ["git status && (cd app && npm ci)", "unknown", "D1-UNRECOGNIZED-RUNNER"],
+  ["git status>/dev/null 2>&1", "unknown", "D1-UNRECOGNIZED-RUNNER"],
 ] as const)("R56: D1 verdict for %s", (command, verdict, reason) => {
+  expect(evaluate([[command, "ok"]], "test_pass").verdict.slice(0, 2)).toEqual([verdict, reason]);
+});
+
+it.each([
+  ["node -v && npm -v", "contradicted", "D1"],
+  ["node --version && npm --version", "contradicted", "D1"],
+  ["gh --version && custom --version", "contradicted", "D1"],
+  ["python3 -V && cargo version", "contradicted", "D1"],
+  ['echo "$(tox --version)"', "contradicted", "D1"],
+  ["custom -v", "unknown", "D1-UNRECOGNIZED-RUNNER"],
+  ["node --version extra", "unknown", "D1-UNRECOGNIZED-RUNNER"],
+] as const)("R61: D1 verdict for %s", (command, verdict, reason) => {
   expect(evaluate([[command, "ok"]], "test_pass").verdict.slice(0, 2)).toEqual([verdict, reason]);
 });

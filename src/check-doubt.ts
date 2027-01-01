@@ -24,6 +24,9 @@ const BREW_INACTIVE = new Set(`
 const CONTAINER_INACTIVE = new Set(`
   ps logs images pull stop rm rmi down inspect get describe version info login
 `.trim().split(/\s+/));
+const VERSION_HEADS = new Set(`
+  node npm pnpm yarn bun deno python python3 pip pip3 ruby go java cargo rustc git gh docker
+`.trim().split(/\s+/));
 const PACKAGE_OPERATIONS: ReadonlyMap<string, string> = new Map([
   ["npm", "install i ci add remove rm uninstall update up view ls list info pkg why outdated config init create link unlink login logout whoami cache prune dedupe audit fund doctor"],
   ["pnpm", "install i add remove rm uninstall update up why list ls outdated config store link unlink init create import prune dedupe audit fetch"],
@@ -197,11 +200,6 @@ function delegatedIsInactive(code: string, depth: number): boolean {
 }
 
 function inactiveSegment(segment: string, masked: string, raw: string, depth: number): boolean {
-  if (SYNTAX_ONLY.test(segment) || SIMPLE_ARITHMETIC_COMPARE.test(segment) ||
-      FOR_HEADER.test(segment) || CASE_HEADER.test(segment)) return true;
-  // A bare background operator is outside main's segment boundaries.
-  if (/(?<![<>&])&(?![>&])/.test(segment)) return false;
-
   const words: { text: string; start: number }[] = [];
   // Keep source offsets for delegated commands and quoted or escaped flags.
   for (const fragment of masked.matchAll(/"[^"]*"|'[^']*'|[^\s"']+/g)) {
@@ -209,6 +207,18 @@ function inactiveSegment(segment: string, masked: string, raw: string, depth: nu
     if (prior && prior.start + prior.text.length === fragment.index) prior.text += fragment[0];
     else words.push({ text: fragment[0], start: fragment.index });
   }
+  if (words.length === 2) {
+    const option = words[1]!.text;
+    if (option === "--version" ||
+        (VERSION_HEADS.has(words[0]!.text) && ["-v", "-V", "version"].includes(option))) return true;
+  }
+  // A check inside a substitution or delegate has no top-level class.
+  if (classifyCommand(segment).commandClass) return depth === 0;
+  if (SYNTAX_ONLY.test(segment) || SIMPLE_ARITHMETIC_COMPARE.test(segment) ||
+      FOR_HEADER.test(segment) || CASE_HEADER.test(segment)) return true;
+  // A bare background operator is outside main's segment boundaries.
+  if (/(?<![<>&])&(?![>&])/.test(segment)) return false;
+
   const last = words.at(-1);
   if (last) last.text = last.text.replace(/^([a-z][\w-]*)>>?[\w./-]+$/, "$1");
   const read = (index: number) => words[index]?.text ?? "";
@@ -303,15 +313,8 @@ function hasCandidate(command: string, masked: string, depth: number): boolean {
     const untrimmedStart = part.trimStart();
     const maskedSegment = untrimmedStart.trimEnd();
     const segment = maskedSegment.replace(/[^\S\n]+/g, " ");
-    if (segment && !/^(?:\|\||&&|;|\|)$/.test(segment)) {
-      if (classifyCommand(segment).commandClass) {
-        // A check inside a substitution or delegate has no top-level class.
-        if (depth > 0) return true;
-      } else if (!inactiveSegment(segment, maskedSegment,
-        command.slice(start + part.length - untrimmedStart.length, start + part.length).trimEnd(), depth)) {
-        return true;
-      }
-    }
+    if (segment && !/^(?:\|\||&&|;|\|)$/.test(segment) && !inactiveSegment(segment, maskedSegment,
+      command.slice(start + part.length - untrimmedStart.length, start + part.length).trimEnd(), depth)) return true;
     start += part.length;
   }
   return false;

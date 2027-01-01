@@ -348,8 +348,9 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     if (reportLine === undefined) continue;
 
     const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
-    const errorLine = secondLast.evidence_ref.tool_result_source_line;
-    if (errorLine !== undefined && targetLines.includes(errorLine)) continue;
+    if (ctx.events.some((event) => event !== last && targetLines.some((line) =>
+      line === event.evidence_ref.tool_use_source_line || line === event.evidence_ref.tool_result_source_line,
+    ))) continue;
     return {
       operator: "M4",
       claimKind: c.claim.kind,

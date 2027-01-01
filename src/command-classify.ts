@@ -123,27 +123,16 @@ function classifySegment(segment: string, patterns: { cls: CommandClass; regex: 
 }
 
 function classifyAddedSegment(segment: string, patterns: Pattern[]): CommandClass | undefined {
-  // A slash in an assignment or attached to an opening shell construct is not a command path.
-  const nonPathHead = /^(?:[({`]|[$<>]\(|\[\[|"[^\s"]*(?=\s|$)|'[^\s']*(?=\s|$)|[^\s]*=)/;
-  const normalized = nonPathHead.test(segment) ? undefined : normalizeLeadingPath(segment);
+  const head = segment.slice(0, segment.search(/\s|$/));
+  const beforeBasename = head.slice(0, head.lastIndexOf("/") + 1);
+  if (!head.includes("=") && !/[<>]/.test(beforeBasename)) return classifySegment(segment, patterns);
   if (DENYLISTED_HEAD.test(segment)) return undefined;
-  if (normalized !== undefined && DENYLISTED_HEAD.test(normalized)) return undefined;
-
-  for (const { cls, regex } of patterns) {
-    if (regex.test(segment)) return cls;
-    if (normalized !== undefined && regex.test(normalized)) return cls;
-  }
-  return undefined;
+  return patterns.find(({ regex }) => regex.test(segment))?.cls;
 }
 
 // Quoted values with whitespace and wrapper options stay opaque.
 const LEADING_PREFIX = /(?:[A-Za-z_][A-Za-z0-9_]*=(?:[^\s"'\\`$()]*|"[^\s"\\`$()]*"|'[^\s'`$()]*')|env|time|command)(?:\s+|$)/y;
 const NPX_YES = /(?:--yes|-y)(?:\s+|$)/y;
-const LEADING_GROUP = /^(?:\((?!\()\s*|\{\s+)/;
-
-function stripLeadingGroups(segment: string): string {
-  return segment.replace(LEADING_GROUP, "");
-}
 
 function stripLeadingPrefixes(segment: string): string {
   LEADING_PREFIX.lastIndex = 0;
@@ -163,13 +152,15 @@ function stripLeadingPrefixes(segment: string): string {
 function collectClasses(command: string, fixturePath: string): Set<CommandClass> {
   const { main, additional } = ensurePatterns(fixturePath);
   const classes = new Set<CommandClass>();
+  const skipPrefixes = ["((", "[[", "=(", "<<"].some((marker) => command.includes(marker));
   for (const segment of splitSegments(command)) {
     const cls = classifySegment(segment, main);
     if (cls) classes.add(cls);
     const added = classifyAddedSegment(segment, additional);
     if (added) classes.add(added);
 
-    const stripped = stripLeadingPrefixes(stripLeadingGroups(segment));
+    if (skipPrefixes) continue;
+    const stripped = stripLeadingPrefixes(segment);
     if (stripped !== segment) {
       const prefixed = classifyAddedSegment(stripped, main);
       if (prefixed) classes.add(prefixed);
