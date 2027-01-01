@@ -369,7 +369,8 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     if (ctx.events.some((event) => event !== last && targetLines.some((line) =>
       line === event.evidence_ref.tool_use_source_line || line === event.evidence_ref.tool_result_source_line,
     ))) continue;
-    if (hasRepeatedToolUseId(ctx.rawLines, last.evidence_ref.tool_use_id)) continue;
+    // Stop here instead of trying a later candidate: r4g would have returned this one.
+    if (hasRepeatedToolUseId(ctx.rawLines, last.evidence_ref.tool_use_id)) return undefined;
     return {
       operator: "M4",
       claimKind: c.claim.kind,

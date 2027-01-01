@@ -186,10 +186,15 @@ test_matrix:
     test_file: test/main-parity.test.ts
     test_name: "TEST-46: M4 omits a deletion when distinct tool-use lines share an ID"
     status: added
-  - ears_rule: "R57 / R64（TEST-46 中 6〜8、単独の (tox)）"
+  - ears_rule: "R57 / R64 取り下げ（TEST-46 中 6〜8 は unknown のまま、単独の (tox) は main と同じ）"
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-46: D1 verdict for $command"
+    status: added
+  - ears_rule: "R64 取り下げ（TEST-46 差分の確認の重大 1〜3）"
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-46: %s before a lint/build composite is not contradicted"
     status: added
   - ears_rule: "R57（TEST-46 中 4、グループ内の後続セグメント）"
     test_type: regression
@@ -285,6 +290,22 @@ test_gaps:
     description: "既存の性能制約。10 万文字の空白列と長い数字列の claim 抽出は main でも約 4 秒かかる。TEST-40 には main で 1 秒以内の入力を使う。"
     location: "src/claims.ts / src/redact.ts"
     priority: medium
+  - taxonomy: accepted_limitation
+    description: "R64 の取り下げ（r4h の差分の確認の重大 1〜3・高 1）。env | grep PATH、python3 -m pip install -r requirements.txt、npm --prefix web ci は r4g と同じく unknown / D1-UNRECOGNIZED-RUNNER のまま。不活性と読むと echo pytest | xargs env などが contradicted / D1 になるため。"
+    location: "src/check-doubt.ts"
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: "r4h の差分の確認の高 3（未解決、intent.success の 10 行目に対する穴）。秘匿化される利用者名の部分に辞書の語がある composite（tsc -p /home/dev--noEmit/proj && pytest && npm run lint）は、秘匿化後の再分類で build を失い、build_ok が main の proven から contradicted / D2 になる。確認では 4,572 入力中 48 件で、すべてこの形。R48 を秘匿化前の分類で判定する構造変更が要る。"
+    location: "src/detectors.ts"
+    priority: high
+  - taxonomy: accepted_limitation
+    description: "r4h の差分の確認の高 2。M4 は ID が重複する候補に当たると候補を返さずに終える。次の候補へ進むと、claim の cwd が不明で証拠が複数の cwd に残る不成立な候補を返した。同じ形が重複 ID なしで起きるかは確かめていない。"
+    location: "src/eval-adapters/mutation-logic.ts"
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: "R64 の取り下げと M4 の変更（差分の確認の後の差分）は独立の確認を受けていない。根拠は構成上の性質だけ。src/check-doubt.ts は r4g と同一で、M1・M4 は r4g が返す候補を返さなくするだけ。"
+    location: "src/check-doubt.ts / src/eval-adapters/mutation-logic.ts"
+    priority: high
 manual_verification:
   - id: MV-01
     description: "受入と既存テストの比較"
@@ -348,8 +369,10 @@ success_criteria_matrix:
     evidence: "test/main-parity.test.ts::TEST-39: all verdict changes fall under (a), (b), or (c) / TEST-35: $runner matches frozen main verdicts for $kind"
     negation_test: "test/check-doubt.test.ts::TEST-37: mixed unknown outcome retained for tests（成功扱いで除外して contradicted を返すと失敗）"
 cross_check_intent_vs_spec:
-  performed_at: "2027-01-01 (r4g)"
+  performed_at: "2027-01-01 (r4h、R64 の取り下げ後)"
   finding: >-
     intent.success の 10 行は逐語一致。R57〜R59 は TEST-43、R60 は TEST-45、R61 は D1 の回帰テストで検証する。
     TEST-43 は R59 と語境界の組合せで残る I5 の差を記録する。r4e の再現は TEST-40・44 に残す。
     R48 は I2 に従い、成功が確認できた composite だけに適用する。
+    r4h の差分の確認を受けて R64 を取り下げた。10 行目には穴が 1 つ残る。秘匿化される利用者名の部分に辞書の語がある
+    composite は、秘匿化後の再分類で種類を失い、main の proven が contradicted / D2 になる（test_gaps に記録）。

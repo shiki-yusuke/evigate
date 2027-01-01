@@ -572,3 +572,16 @@ r4g の独立レビューは、退行の重大 1・高 2・中 5 を出した。
 
 - TEST-46（r4g レビューの再現例）: 重大 1 の 2 列（main と同じ verdict）、高 2・高 3（候補なし）、R64 の 3 形（contradicted / D1）。`cd /Users/USER/proj && npm run lint && npm run build` の成功が test_pass の証拠にならないこと（R62 が広すぎないこと）も入れる。
 - TEST-34・39〜45 は残す。
+
+### r4h の追記（差分の確認を受けて R64 を取り下げ）
+
+この追記は、上の「変更」と「テスト」の R64 の記述より優先する。
+
+r4h の差分の確認（a56cc0f）は、退行の重大 3・高 3 を出した。重大 3 と高 1 は R64 が原因だった。`echo pytest | xargs env`、`env X=$(echo 1 pytest)`、`npm --prefix 2>/dev/null ci test` を不活性と読み、その後に lint と build だけをつないだコマンドが成功した列で、r4g では unknown だった test_pass が contradicted / D1 になる。直さずに取り下げる。
+
+- **R64 は取り下げる。** `src/check-doubt.ts` は r4g（ded54b6）と同一に戻す。`env | grep PATH`、`python3 -m pip install -r requirements.txt`、`npm --prefix web ci` は、r4g と同じく unknown / D1-UNRECOGNIZED-RUNNER のまま（既知の制限）。
+- **R63 の M4 は、ID が重複する候補に当たったら、候補を返さずに終える。** 次の候補へ進むと、r4g が返さなかった不成立な候補を返す形があった（差分の確認の高 2）。これで M1・M4 の変更は、r4g が返す候補を返さなくするだけになる。
+- **I7 に追加**: `git diff ded54b6 -- src/check-doubt.ts src/command-classify.ts fixtures/command-classes.json` が空。
+- **直さない既知の問題（差分の確認の高 3）**: 秘匿化される利用者名の部分に辞書の語がある composite（`tsc -p /home/dev--noEmit/proj && pytest && npm run lint`）は、秘匿化後の再分類で build を失い、build_ok が main の proven から contradicted / D2 になる。確認では 4,572 入力中 48 件で、すべてこの形だった。intent.success の 10 行目に対する穴として verification.yaml に記録する。R48 を秘匿化前の分類で判定する構造変更は次の lane で行う。
+- **テスト**: TEST-46 の R64 の 3 形は unknown / D1-UNRECOGNIZED-RUNNER を期待値にする。差分の確認の重大 3 形が contradicted にならないことを TEST-46 に足す。
+- この追記の後の差分は、独立の確認を受けていない。主張するのは構成から言える範囲だけにする。check-doubt と分類器は r4g と同一。detectors の 1 行は main と同じ列に入れる向き。mutation は候補を減らす向き。

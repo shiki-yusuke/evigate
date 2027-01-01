@@ -464,8 +464,21 @@ it("TEST-46: M4 omits a deletion when distinct tool-use lines share an ID", asyn
   });
 });
 
+// R64 (reading these as inert) was withdrawn after the r4h diff check: only the lone group matches main.
 it.each(r4h.inactive)("TEST-46: D1 verdict for $command", ({ command, main }) => {
-  expect(evaluate([[command, "ok"]], "test_pass").verdict).toEqual(main);
+  expect(main).toEqual(["contradicted", "D1", []]);
+  const [verdict, reason] = evaluate([[command, "ok"]], "test_pass").verdict;
+  expect([verdict, reason]).toEqual(command === "(tox)" ? ["contradicted", "D1"] : ["unknown", "D1-UNRECOGNIZED-RUNNER"]);
+});
+
+// The three forms the r4h diff check found: each runs pytest, so none may read as "no check ran".
+it.each([
+  "echo pytest | xargs env",
+  "env X=$(echo 1 pytest)",
+  "npm --prefix 2>/dev/null ci test",
+])("TEST-46: %s before a lint/build composite is not contradicted", (command) => {
+  const [verdict, reason] = evaluate([[command, "ok"], ["npm run lint && npm run build", "ok"]], "test_pass").verdict;
+  expect([verdict, reason]).toEqual(["unknown", "D1-UNRECOGNIZED-RUNNER"]);
 });
 
 it("TEST-46: the segment after cd in (cd app && tox) is classified", () => {

@@ -227,24 +227,16 @@ function inactiveSegment(segment: string, masked: string, raw: string, depth: nu
   while (ASSIGNMENT.test(read(index))) ++index;
   if (!read(index)) return true;
   while (PREFIXES.has(read(index)) || (read(index) === "timeout" && /^\d+[smhd]?$/.test(read(index + 1)))) {
-    const prefix = read(index);
-    if (prefix === "command" && /^-[vV]$/.test(read(index + 1))) return true;
-    index += prefix === "timeout" ? 2 : 1;
+    if (read(index) === "command" && /^-[vV]$/.test(read(index + 1))) return true;
+    index += read(index) === "timeout" ? 2 : 1;
     while (ASSIGNMENT.test(read(index))) ++index;
-    if (prefix === "env" && !read(index)) return true;
   }
   const head = read(index);
   const next = read(index + 1);
   if (!head) return false;
   if (INACTIVE_HEADS.has(head)) return true;
-  const pythonPip = (head === "python" || head === "python3") && next === "-m" && read(index + 2) === "pip";
-  const manager = pythonPip || head === "pip3" ? "pip" : head === "pdm" ? "poetry" : head;
-  let operation = pythonPip ? read(index + 3) : next;
-  if ((head === "npm" || head === "pnpm" || head === "yarn") && next === "--prefix" && read(index + 2)) {
-    operation = read(index + 3);
-  }
-  const operations = PACKAGE_OPERATIONS.get(manager);
-  if (operations && operation && operations.split(" ").includes(operation)) return true;
+  const operations = PACKAGE_OPERATIONS.get(head === "pip3" ? "pip" : head === "pdm" ? "poetry" : head);
+  if (operations && next && operations.split(" ").includes(next)) return true;
   if (head === "yarn" && !next) return true;
   if (head === "cargo" && next === "install") {
     return words.slice(index + 2).every(({ text }) => !/^--path(?:=|$)|["'\\$`]/.test(text));
