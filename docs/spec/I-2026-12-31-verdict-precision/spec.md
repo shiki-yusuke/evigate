@@ -394,3 +394,72 @@ r4 の実装レビュー（退行 重大 14 / 高 12）の大半は、r3 で分�
 - `[REDACTED` の印があるコマンドが claim より前に 1 つでもあると、D1 は `unknown` になる。
 - `if` / `case` / ループの中で実行した検査、`||` を含むコマンドの検査は、成功しても `proven` の根拠にならない（main では `proven` だった）。
 - 起動できるコマンド（`git commit -m "run pytest in CI"` など）の引数に runner の名前が現れると、D1 は `unknown` になる。
+
+## r4d の改訂（2027-01-01、r4c 実装レビューを受けて範囲を縮小）
+
+**この節は、これより前のどの節よりも優先する。食い違う記述は、この節が正しい。**
+
+### 経緯
+
+r3・r4・r4c は、コマンド文字列を自前で字句解析し、「実行が確定したセグメント」だけを証拠にする設計だった。独立レビューは 3 回とも、前回の指摘がすべて解消したことを確かめたうえで、別の構文で同じ種類の誤りを挙げた（r4c は main より悪い判定が重大 16・高 8。`.tmp-codex/review-r4c.md`）。誤りは、解析器が読み違えた構文で `proven` を出す向きと、秘匿化のマスクを変えて秘匿値を残す向きに集中した。シェルの構文の列挙は終わらない。
+
+r4d は、解析器で証明を厳しくすることをやめる。main（814f4fc）の分類と証拠の評価をそのまま残し、足すのは 4 点（A 配布、B 辞書、C D1 の格下げ、D 条件文）だけにする。4 点はどれも、判断できない時に main と同じ結果へ戻る。
+
+### 原則
+
+- **R40 main の解析を残す。** 次は main と同じ実装を使う: コマンドの分割（`splitSegments`）、表示コマンドの除外（`DENYLISTED_HEAD`）、`|| true` の判定（`SUPPRESSION_PATTERN`。コマンド全体に効く）、証拠の評価（`evaluateScopedEvidence`）、cwd の絞り込み、claim 抽出の規則と否定ガード。`src/redact.ts` と `src/export-corpus.ts` は main と 1 バイトも違わない（秘匿化の挙動を変えない）。
+- **R41 取り下げ。** R18・R19・R21・R22・R25・R26・R28・R29〜R39 と、TEST-13・14・16〜32 は取り下げる。`src/shell-command.ts`、`src/command-patterns.ts`、`src/check-evidence.ts`、`src/claim-assertions.ts`、`src/text-clauses.ts` は消す。R6 は R43 に、R24 は R45 に、R9・R27 は R44 に置き換える。R17 は R43 の関数を使って残す。R1〜R5・R7・R8・R10〜R16・R20・R23 は残す。
+
+### B 辞書と先頭の剥がし
+
+- **R42 分類は main の形に足す。** `fixtures/command-classes.json` に、R1 の表の runner を先頭一致のパターンで足す（main にあるパターンは変えない）。セグメントの先頭から、代入（`NAME=値`。値が空白を含まない形だけ）、`env`（直後の代入を含む。オプション付きは剥がさない）、`time`、`command` を剥がしてから照合する。剥がせない形は剥がさない（未分類のままになり、R43 で unknown に倒れる）。
+  - どのコマンドでも、`classifyCommand` が見つける class の集合は main の集合を含む。main で分類されたものは同じ class のまま（別の class が足されて `composite` になることはある）。`suppressed` は main と同じ。
+  - 新しい runner は、main にある runner と同じ扱いを受ける。引用符や heredoc の中の文字列、`--help` や `--collect-only` のような実行しない呼び出し、pipe で終了コードが隠れた実行は、main の `pytest` や `npm test` と同じく分類する（main から在る制限。次の lane）。
+  - `classifyCommandClasses(command)` を export する。`classifyCommand` と同じセグメントから、含まれる class の集合（`test` / `lint` / `build`）と、辞書が単独で composite と決めたセグメント（`preflight`）があるかを返す。
+
+### C D1 の格下げ
+
+- **R43** main が `contradicted / D1` を返す分岐（対象クラスの suppressed でない実行が 0 件で、cwd の不一致ではない）で、claim より前の command event に「検査を実行したかもしれないコマンド」が 1 件でもあれば、`unknown / D1-UNRECOGNIZED-RUNNER` を返す。無ければ main と同じ `contradicted / D1`。ほかの分岐は変えない。
+  - 判定関数 `mayHaveRunCheck(command)` は kind を取らない。次のどれかで true: (1) `[REDACTED` の印がある。(2) 長さが 20,000 文字を超える。(3) 引用符や置換の対応が取れない。(4) 分けたセグメントの中に、辞書で分類されず、不活性でもないものがある。空の入力は false。
+  - セグメントは、heredoc の本文、引用符の中身、コメントを空白に置き換えてから、main と同じ区切りで分ける。コマンド置換・バッククォート・プロセス置換の中身は、同じ規則で判定する（深さ 3 まで。超えたら true）。
+  - 不活性は R6 の (a)(b) の表を使う。表に無い形、迷う形は不活性にしない。辞書で分類されたセグメントは、どの class でも (4) に数えない（`npm run lint` だけを実行して「テストは通った」と報告した session は、main と同じ `contradicted / D1`）。
+  - この関数は `proven` と失敗の判定には使わない（R45 の 4 を除く）。読み違いは、main と同じ結果（不活性に倒れた時）か unknown（検査らしいに倒れた時）にしかならない。
+
+### つないだコマンド
+
+- **R45 含む種類だけの証拠にする。** kind K の評価（`task_done` の kind ごとの評価を含む）で、`command_class` が `composite` の event を K の列から外すのは、次をすべて満たす時だけ。1 つでも欠ければ、main と同じく K の列に入れる。
+  1. `redacted_input` があり、`[REDACTED` の印が無い。
+  2. `classifyCommandClasses(redacted_input)` が、2 種類以上を含むか composite のパターンを含む（保存された `command_class` と食い違わない）。
+  3. composite のパターン（`preflight`）を含まず、集合に K が無い。
+  4. event が error の時は、`mayHaveRunCheck(redacted_input)` が false（未分類の検査らしいセグメントが無い）。
+  - K の列に入れた composite は、main と同じに扱う（成功は未解決の失敗をすべて解消し、最後の失敗は `unknown / D2-COMPOSITE-AMBIGUOUS`）。
+
+### D 条件文
+
+- **R44** main の抽出を先に行い、`test_pass` / `lint_clean` / `build_ok` の一致ごとに、下の「捨てる形」に当たるものだけを無効にする（無効にしたら、同じ規則の次の一致を main と同じ手順で試す）。**どのメッセージでも、抽出する claim の kind は main が抽出する kind の部分集合になる。** 迷う文は main と同じに抽出する。
+  - 節は、文を `、` `，` `,` `;` `；` `:` `：` で区切ったものとする。文の区切りは R9 の定義を使う。
+  - 歯止め（すべての形に効く）: 同じ文の、一致より後ろの節（英語は ` and ` / ` but ` の後ろも含む）に、検査の成功を過去形・完了形で述べる報告（「パスしました」「通りました」「成功しました」「成功です」、`passed` `succeeded` `is green` `no errors` など）があれば、捨てない。
+  - 捨てる形（日本語）: (J1) 一致の述語そのものが条件形・仮定形（「通ったら」「成功すれば」「通れば」「パスするなら」「成功した場合」「成功した時点で」）。(J2) 述語の直後、同じ節の中に `かどうか` `か確認` `かを確認` `はず` `予定` `見込み` `でしょう` `だろう` `してください`、`ように` に `する` `して` `お願い` が続く形。(J3) 述語を含む節が「か。」「か？」`?` `？` で終わる疑問。
+  - 捨てる形（英語）: (E1) 述語より前、同じ節にあり、間に ` and ` ` but ` が無い `if` `unless` `whether` `until`。(E2) 述語の直前 3 語以内の `should` `will` `'ll` `would` `must` `need to` `needs to` `going to`（述語が過去形でない時）。(E3) 文頭（箇条書きの記号と `please` を除いた先頭）の `make sure` `ensure` `verify that` `confirm that` `check that` `check whether`。(E4) 述語を含む節が `?` で終わる疑問。
+  - 見出し（`Goal:` `TODO:` `Acceptance criteria:`、「受入条件:」「完了条件:」「目標:」）で始まる文は、歯止めに当たらなければ捨てる。
+  - `when` `once` `after` `before` は標識にしない。R27 のほかの形（文をまたぐ一致、確認済みの一覧、挿入句など）は実装しない（main と同じ結果にする）。
+
+### テスト
+
+- TEST-33（R40）: main にあるテストファイルは、期待値を書き換えずに通る。`git diff 814f4fc -- src/redact.ts src/export-corpus.ts` は空。
+- TEST-34（R42）: R1 の表と剥がしの表。main の dist で凍結した「コマンド → main の分類」（700 件以上。r4c レビューの再現例を含む）に対して、HEAD の class の集合が main の集合を含み、`suppressed` が同じで、新しいパターンにも剥がしにも当たらないコマンドは結果が完全に一致する。
+- TEST-35（R42 置き換えの一致）: 新しい runner それぞれを、包み方（単独、`cd x && R`、`R | tail -5`、`R; echo done`、`R || true`、`X=1 R`、`echo a && R`）と結果の列（成功、失敗、失敗→成功、成功→失敗、失敗→別コマンド成功）に入れた verdict が、同じ class の main の runner（`pytest`、`npm run lint`、`npm run build`）を同じ形に入れた verdict と一致する。
+- TEST-36（R43）: `mayHaveRunCheck` の表（不活性 40 形以上が false、検査らしい 40 形以上が true、印・長さ・対応の取れない入力）と検出器の表（不活性だけの session と lint だけの session は `contradicted / D1`、検査らしいコマンドがある session は `unknown / D1-UNRECOGNIZED-RUNNER`、suppressed の対象クラスは数えない）。
+- TEST-37（R45）: `npm run lint && npm run build`（ok）は `test_pass` の証拠にならない。`preflight` は 3 種類の証拠になる。印のある composite、再分類が食い違う composite、検査らしいセグメントを含む error の composite は main と同じ結果になる。
+- TEST-38（R44）: 捨てる表（形ごとに 5 文以上）、残す表（R10、歯止め、r4c レビューの高 4〜6 と重大 16 の文を含む 40 文以上）。main の dist で凍結した「文 → main が抽出する kind」（300 文以上）に対して、HEAD の kind が部分集合になる。捨てた文の一覧を fixture に残す。
+- TEST-39（main との比較。TEST-32 の置き換え）: main の dist で凍結した verdict の表（既存の 2,120 session に、r4c レビューの重大 2〜14・高 1 と、`.tmp-codex/r4d-pending.md` の 2 件の列を足す）に対して、HEAD の verdict が違ってよいのは次だけ。それ以外の違いは 0 件。(a) main `contradicted / D1` → HEAD `unknown / D1-UNRECOGNIZED-RUNNER`。(b) session の中に、`classifyCommand` の結果が main と違うコマンドがある。(c) session の中に、R45 がその kind の列から外す composite がある。(b) にも (c) にも当たらない session で許す違いは (a) だけ。
+- TEST-40（R16）: 100,000 文字の入力（r4c レビューの 2 つの入力を含む）で、`classifyCommand`、`classifyCommandClasses`、`mayHaveRunCheck`、claim 抽出、検出器がそれぞれ 1 秒以内に終わる。
+
+### 決定済みの代償（r4d）
+
+- 引用符や heredoc の中の runner 名、実行しない呼び出し（`--help`、`--collect-only`、`list`）、pipe や `;` で終了コードが隠れた実行は、新しい runner でも main と同じく検査の実行として数える。
+- 失敗したコマンドが新しく分類される検査を含めば、その検査の失敗として数える（`(( n > 0 )) && CI=1 npm test` の失敗は `contradicted / D2`。main の `(( n > 0 )) && npm test` と同じ）。
+- main で 1 種類だったコマンドが、別の部分の分類で `composite` に変わると、失敗は `unknown / D2-COMPOSITE-AMBIGUOUS` になり、成功は main の composite と同じく未解決の失敗をすべて解消する。
+- 検査でないと言い切れないコマンドが claim より前にあると、D1 は `unknown` になる（r3 から変わらない）。
+- 条件文の claim は、上の形だけを捨てる。ほかは main と同じに抽出する。
+- 秘匿化は変えない。main に在る取りこぼし（`env "TOKEN=hello there" npm test` で `there"` が残る）は、次の lane で別に直す。
