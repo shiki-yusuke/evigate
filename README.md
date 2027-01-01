@@ -38,14 +38,10 @@ AI coding agents routinely report "tests pass", "lint is clean", "task complete"
 Node.js 22.14.0 or later is required. Use the latest security patch of Node.js 22, 24, or 26. The 22.14.0 floor comes from better-sqlite3 13, which needs Node-API 10. On platforms without a prebuilt better-sqlite3 binary, `npm install` no longer compiles it automatically; follow better-sqlite3's [compilation guide](https://github.com/WiseLibs/better-sqlite3/blob/v13.2.0/docs/compilation.md).
 CI runs `npm ci`, `npm run typecheck`, and `npm test` on all three Node.js release lines.
 
-`evigate` is not published to npm yet — install from a local checkout:
+Install from npm:
 
 ```bash
-git clone https://github.com/shiki-yusuke/evigate.git
-cd evigate
-npm install
-npm run build
-npm link   # exposes the `evigate` command globally
+npm install -g evigate
 
 # 1. Ingest one or more Claude Code session transcripts (JSONL)
 evigate ingest path/to/session.jsonl --db ./evigate.db
@@ -57,6 +53,8 @@ evigate audit --all --db ./evigate.db --out ./audit-reports
 evigate audit --all --html --db ./evigate.db --out ./audit-reports
 open ./audit-reports/index.html
 ```
+
+To run from a checkout instead, clone this repository and run `npm install && npm run build && npm link`.
 
 Other commands:
 
@@ -162,6 +160,10 @@ Being honest about what evigate *cannot* do is part of the design, not an aftert
 - **M4 (fail-then-same-command-success) is not yet exercised by the current natural-data corpus** — the mutation harness can only mutate a pattern that exists somewhere in the corpus to begin with, so this operator's precision is currently unverified in practice, not merely untested in principle.
 - **Detector semantics change is a deliberately high-friction path.** Every reason code and verdict boundary in this project has a paper trail of hand-verified regressions; if you extend the detectors, please add a fixture-driven regression test in the same spirit rather than adjusting behavior ad hoc.
 
+## Related
+
+[pipefail](https://github.com/shiki-yusuke/pipefail) guards the evidence evigate reads. A check run as `npm test | tail -20` exits 0 even when the tests fail, so the transcript records a success that never happened, and evigate takes that record at face value (see [Limitations](#limitations)). pipefail counts those runs in your Claude Code logs and blocks them with a hook before they run.
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).
@@ -183,3 +185,5 @@ MIT — see [LICENSE](./LICENSE).
 **既知の限界**　引用符や heredoc 内の runner 名や、`--help`、`--collect-only`、`list` も検査として数える場合があります。pipe や `;` で終了コードが隠れた検査も証拠になります。`||` でつないだコマンドが成功した場合は、どちらが成功したかを区別できません。前の処理で止まり、検査に到達しなかったコマンドの error が検査の失敗に帰属する場合があります。composite の成功は対象の種類の未解決の失敗をすべて解消し、composite の失敗は個別の検査では `unknown / D2-COMPOSITE-AMBIGUOUS` になります。証拠がなく、報告より前に検査を実行した可能性のあるコマンドがあれば `unknown / D1-UNRECOGNIZED-RUNNER` を返します。引数付きオプションを使う `xargs` や `find . -name "$file" -print` もこの判定になる場合があります。`(cd app && npm ci)` と `git status>/dev/null` は不活性として扱います。秘匿化には既知の取りこぼしがあり、たとえば `env "TOKEN=hello there" npm test` では `there"` が残る場合があります。`Bash` 経由のファイル変更は D3 から観測できません。LLM 抽出は非決定的です。`task_done` は設計上 `proven` を出しません。M4 は現状の自然データ corpus では実地検証できていません。
 
 成功した composite は、ingest 時に受け取ったコマンドを秘匿化する前に分類し、記録した種類の claim だけを裏づけます。含まない種類の claim を proven にしたり、その種類の失敗を解消したりはしません（その claim が unknown になる時の根拠として `evidence_refs` に載ることはあります）。秘匿化の置換マーカーが残る場合も同じです。匿名化 export など秘匿化済みの transcript は、届いた文字列で分類します。この版より前に ingest したイベントには、再 ingest するまで従来の判定が適用されます。古い版で audit や ingest をし直すと従来の判定に戻ります。`evigate eval --resume` は保存済みの observation を使い回すため、更新後は `--resume` を付けずに評価をやり直してください。分類のある command を含む session から作り直した mutant は ID が変わります。前の版の評価結果と case ごとに比べる時は、`evigate mutate` で作り直して全件を評価し直してください。
+
+**関連**　[pipefail](https://github.com/shiki-yusuke/pipefail) は、`npm test | tail -20` のように終了コードが失われる検査の実行を Claude Code のログから数え、hook で実行前に止めます。evigate はこの形の実行も証拠として数えるため（上の「既知の限界」）、併用すると証拠の側を守れます。
