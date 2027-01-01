@@ -1,0 +1,72 @@
+schema_version: "1.0"
+intent_id: I-2026-12-31-verdict-precision
+execution_mode: manual
+budget: []
+intent:
+  business_goal: evigate が実ログで誤った contradicted を出さないようにし、npm で配布しても動く状態にする
+  user_visible_intent: 辞書に無い runner でテストを実行した session や、条件文に含まれる「テストが成功」を、agent
+    の虚偽報告として告発しない。npm から入れた evigate が辞書を読めずに落ちない
+  success:
+    - "対象クラスのコマンドが 0 件でも、未分類の検査らしいコマンドが claim より前にあれば、test_pass / lint_clean / build_ok の verdict は unknown / D1-UNRECOGNIZED-RUNNER になる"
+    - "検査らしいコマンドが 1 件も無い session の test_pass / lint_clean / build_ok は、従来どおり contradicted / D1 のままである"
+    - "python -m unittest、python -m pytest、go test、cargo test、node --test、pnpm や npx 経由の runner、ruff、mypy、pyright が分類され、先頭の環境変数代入・env・time を剥がして照合される"
+    - "完了を報告する文（「テストがパスすることを確認しました」「All tests pass.」など）からは、従来どおり claim を抽出する"
+    - "npm pack した tarball を空のディレクトリに install して evigate を実行しても、辞書ファイルの欠落で落ちない"
+    - "変更前から存在するテストは、期待値を書き換えずにすべて通る"
+    - "&& や ; でつないだコマンドは、含まれる種類の claim だけの証拠になる（lint と build だけをつないだコマンドは test_pass の証拠にならない）。preflight のように辞書が単独で composite と決めているコマンドは、従来どおり 3 種類の証拠になる。失敗したつないだコマンドは、main（814f4fc）と同じく含まない種類の列にも入れる"
+    - "同じ session に対する verdict が main（814f4fc）と変わるのは、contradicted / D1 が unknown / D1-UNRECOGNIZED-RUNNER になる場合、分類が main と変わるコマンドを含む場合、claim の種類を含まないつないだコマンドを含む場合だけである"
+    - "src/claims.ts、src/redact.ts、src/export-corpus.ts は main（814f4fc）と同一で、claim の抽出と秘匿化の挙動は変わらない"
+    - "main（814f4fc）で contradicted にならなかったコマンド列が、この変更で contradicted になるのは、新しく分類する runner が失敗した場合と、つないだコマンドが claim の種類を含まない場合だけである"
+  non_goal:
+    - "exit code が pipe や逐次実行で隠れた検査を proven の根拠から外すこと（pipefail の解析を取り込む次の lane で行う）"
+    - "task_done / D2 の判定を変えること（実ログの 1 件は真偽を確定できなかった）"
+    - "report イベントを session 最後の 1 件から各ターンへ広げること"
+    - "LLM extractor backend の抽出規則を変えること"
+    - "version の更新と npm publish"
+  constraints:
+    - "Event / Claim / Verdict の zod schema、store の schema、DB_USER_VERSION を変えない"
+    - "runtime 依存を足さない。package-lock.json を変えない"
+    - "mutation harness（M1〜M8）の期待 verdict と reason code を変えない"
+  primary_user: 自分のコーディングエージェントの完了報告を検証したい開発者
+  state_segments: []
+  known_affected_behavior:
+    - "辞書の拡張で、これまで未分類だったコマンドに command_class が付く。既存 DB の event は再 ingest するまで古い分類のまま"
+    - "新しく分類された runner の失敗が最後の実行なら、test_pass は contradicted / D2、task_done も contradicted / D2 になりうる"
+    - "検査でないと言い切れないコマンド（./run.sh、node scripts/gen.mjs など）が claim より前に 1 つでもあると、D1 は unknown になる。main より contradicted / D1 は減る"
+    - "lint と build を && でつないだだけのコマンドは test_pass の証拠にならなくなる（main では composite として 3 kind の証拠だった）"
+    - "npm run typecheck が build に分類されるので、npm run lint && npm run typecheck は lint から composite に変わる。test の失敗の後にこのコマンドだけが成功した session の task_done は、main と同じく contradicted / D2 のまま（成功したつないだコマンドは、含まない種類である test の列に入らない。task_done の規則は変えていない）"
+  declared_risk: medium
+ai_inferred_scope:
+  affected_layers:
+    - classifier
+    - claim-extractor
+    - detector
+    - packaging
+  related_files:
+    - src/command-classify.ts
+    - fixtures/command-classes.json
+    - src/claims.ts
+    - src/text-clauses.ts
+    - src/detectors.ts
+    - package.json
+  required_docs:
+    - README.md
+    - CHANGELOG.md
+  confidence: medium
+  open_questions: []
+  allowed_paths:
+    - src/**
+    - test/**
+    - fixtures/command-classes.json
+    - scripts/pack-smoke.sh
+    - package.json
+    - README.md
+    - CHANGELOG.md
+    - docs/spec/I-2026-12-31-verdict-precision/**
+  forbidden_paths: []
+
+premise_evidence:
+  required: true
+  method: data
+  reproduced: true
+  evidence: "2026-12-31 に、所有者の Claude Code ログ 14 日分（76 session）を main 814f4fc の RuleBasedClaimExtractor と D1〜D3 に通した。claim 43 件のうち contradicted は 4 件（test_pass / D1 が 3 件、task_done / D2 が 1 件）。D1 の 3 件を目視すると、原因は python3.15 -m unittest discover のパイプ実行と for ループ内の unittest が未分類だったこと、および「テストが成功した時点で全体が赤になります」という条件文を test_pass として抽出したことで、いずれも agent の虚偽報告ではなかった。task_done / D2 の 1 件は真偽を確定できず、対象から外した。npm pack の欠落は package.json の files が dist だけで、src/command-classify.ts と src/redact-dictionary.ts が ../fixtures/*.json を実行時に読むことをコードで確認した。"

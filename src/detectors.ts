@@ -19,6 +19,8 @@
 // - proven 判定も D1 の裏返し（同一検出器の正例）として reason_code="D1" を用いる
 //   （spec は proven の reason_code を明示していないため、D1/D2 の対応関係から採用）。
 
+import { mayHaveRunCheck } from "./check-doubt.js";
+import { classifyCommandClasses } from "./command-classify.js";
 import type { Claim, CommandClass, Event, TaskContract, Verdict } from "./schema.js";
 
 declare global {
@@ -108,6 +110,14 @@ interface ScopeResult {
   cwdMismatch: boolean;
 }
 
+function compositeApplies(event: Event, classes: CommandClass[]): boolean {
+  const command = event.redacted_input;
+  if (event.command_class !== "composite" || event.outcome?.status !== "ok" || !command || command.includes("[REDACTED")) return true;
+  if (command.replace(/\/(?:Users|home)\/USER\//g, "").includes("USER")) return true;
+  const { classes: members, preflight } = classifyCommandClasses(command);
+  return preflight || members.size < 2 || [...members].some((member) => classes.includes(member));
+}
+
 /**
  * セッション全体から対象クラスのコマンドイベントを取り出し、claim の cwd に絞り込む（F2）。
  * - セッション内に対象クラスの実行が1件も無い → no-evidence（scoped=undefined, cwdMismatch=false）
@@ -116,7 +126,8 @@ interface ScopeResult {
  */
 function scopeEventsForClaim(events: Event[], classes: CommandClass[], beforeSeq: number, claimCwd: string | undefined): ScopeResult {
   const relevantAll = events.filter(
-    (e) => e.type === "command" && e.command_class !== undefined && classes.includes(e.command_class) && !e.suppressed && e.seq < beforeSeq,
+    (e) => e.type === "command" && e.command_class !== undefined && classes.includes(e.command_class) &&
+      !e.suppressed && e.seq < beforeSeq && compositeApplies(e, classes),
   );
   if (relevantAll.length === 0) return { scoped: undefined, cwdMismatch: false };
 
@@ -165,10 +176,19 @@ function makeVerdict(claim: Claim, verdict: Verdict["verdict"], reasonCode: stri
 /** D1/D2: test_pass・lint_clean・build_ok claim の評価。 */
 function evaluateCheckClaim(claim: Claim, events: Event[]): Verdict {
   const kind = claim.kind as "test_pass" | "lint_clean" | "build_ok";
-  const { scoped, cwdMismatch } = scopeEventsForClaim(events, CLASS_FOR_KIND[kind], claim.turn!, claim.cwd);
+  const classes = CLASS_FOR_KIND[kind];
+  const { scoped, cwdMismatch } = scopeEventsForClaim(events, classes, claim.turn!, claim.cwd);
 
   if (cwdMismatch) return makeVerdict(claim, "unknown", "D2-UNRELATED-CWD", []);
-  if (!scoped) return makeVerdict(claim, "contradicted", "D1", []);
+  if (!scoped) {
+    const possible = events.filter((e) => e.type === "command" && e.seq < claim.turn! &&
+      !(e.suppressed && e.command_class && classes.includes(e.command_class)) &&
+      e.redacted_input !== undefined && mayHaveRunCheck(e.redacted_input));
+    if (possible.length > 0) {
+      return makeVerdict(claim, "unknown", "D1-UNRECOGNIZED-RUNNER", possible.map((e) => e.seq).sort((a, b) => a - b));
+    }
+    return makeVerdict(claim, "contradicted", "D1", []);
+  }
 
   const evidence = evaluateScopedEvidence(scoped);
   switch (evidence.status) {

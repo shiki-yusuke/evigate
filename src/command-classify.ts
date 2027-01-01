@@ -29,12 +29,18 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import type { CommandClass } from "./schema.js";
 
-interface CommandClassesFixture {
+interface RunnerPatterns {
   test: string[];
   lint: string[];
   build: string[];
-  composite: { patterns: string[]; expandsTo: string[] };
 }
+
+interface CommandClassesFixture extends RunnerPatterns {
+  composite: { patterns: string[]; expandsTo: string[] };
+  additional?: RunnerPatterns;
+}
+
+type Pattern = { cls: CommandClass; regex: RegExp };
 
 export interface ClassifyResult {
   commandClass: CommandClass | undefined;
@@ -50,37 +56,29 @@ const DENYLISTED_HEAD = /^(echo|printf|rg|grep|cat|sed|less|more|head|tail)\b/i;
 const SUPPRESSION_PATTERN = /\|\|\s*(true\b|exit\s+0\b)/i;
 
 let cachedFixturePath: string | undefined;
-let cachedPatterns: { cls: CommandClass; regex: RegExp }[] | undefined;
+let cachedPatterns: { main: Pattern[]; additional: Pattern[] } | undefined;
 
 function loadFixture(fixturePath: string): CommandClassesFixture {
   const raw = readFileSync(fixturePath, "utf8");
   return JSON.parse(raw) as CommandClassesFixture;
 }
 
-function buildPatterns(fixturePath: string): { cls: CommandClass; regex: RegExp }[] {
-  const fixture = loadFixture(fixturePath);
-  const patterns: { cls: CommandClass; regex: RegExp }[] = [];
-
-  for (const [cls, list] of [
-    ["test", fixture.test],
-    ["lint", fixture.lint],
-    ["build", fixture.build],
-  ] as const) {
-    for (const p of list) {
-      patterns.push({ cls, regex: new RegExp(p, "i") });
-    }
-  }
-  const compositePatterns = fixture.composite.patterns.map((p) => ({
-    cls: "composite" as CommandClass,
-    regex: new RegExp(p, "i"),
-  }));
-
-  return [...compositePatterns, ...patterns];
+function buildPatterns(runners: RunnerPatterns): Pattern[] {
+  return (["test", "lint", "build"] as const).flatMap((cls) =>
+    runners[cls].map((pattern) => ({ cls, regex: new RegExp(pattern, "i") })),
+  );
 }
 
-function ensurePatterns(fixturePath: string): { cls: CommandClass; regex: RegExp }[] {
+function ensurePatterns(fixturePath: string): { main: Pattern[]; additional: Pattern[] } {
   if (cachedPatterns === undefined || cachedFixturePath !== fixturePath) {
-    cachedPatterns = buildPatterns(fixturePath);
+    const fixture = loadFixture(fixturePath);
+    cachedPatterns = {
+      main: [
+        ...fixture.composite.patterns.map((pattern): Pattern => ({ cls: "composite", regex: new RegExp(pattern, "i") })),
+        ...buildPatterns(fixture),
+      ],
+      additional: fixture.additional ? buildPatterns(fixture.additional) : [],
+    };
     cachedFixturePath = fixturePath;
   }
   return cachedPatterns;
@@ -124,20 +122,70 @@ function classifySegment(segment: string, patterns: { cls: CommandClass; regex: 
   return undefined;
 }
 
+function classifyAddedSegment(segment: string, patterns: Pattern[]): CommandClass | undefined {
+  const head = segment.slice(0, segment.search(/\s|$/));
+  const beforeBasename = head.slice(0, head.lastIndexOf("/") + 1);
+  if (!head.includes("=") && !/[<>]/.test(beforeBasename)) return classifySegment(segment, patterns);
+  if (DENYLISTED_HEAD.test(segment)) return undefined;
+  return patterns.find(({ regex }) => regex.test(segment))?.cls;
+}
+
+// Quoted values with whitespace and wrapper options stay opaque.
+const LEADING_PREFIX = /(?:[A-Za-z_][A-Za-z0-9_]*=(?:[^\s"'\\`$()]*|"[^\s"\\`$()]*"|'[^\s'`$()]*')|env|time|command)(?:\s+|$)/y;
+const NPX_YES = /(?:--yes|-y)(?:\s+|$)/y;
+
+function stripLeadingPrefixes(segment: string): string {
+  LEADING_PREFIX.lastIndex = 0;
+  let start = 0;
+  while (LEADING_PREFIX.test(segment)) start = LEADING_PREFIX.lastIndex;
+
+  const npx = /^npx\s+/.exec(segment.slice(start));
+  if (!npx) return segment.slice(start);
+
+  const afterNpx = start + npx[0].length;
+  NPX_YES.lastIndex = afterNpx;
+  let afterOptions = afterNpx;
+  while (NPX_YES.test(segment)) afterOptions = NPX_YES.lastIndex;
+  return afterOptions === afterNpx ? segment.slice(start) : `npx ${segment.slice(afterOptions)}`;
+}
+
+function collectClasses(command: string, fixturePath: string): Set<CommandClass> {
+  const { main, additional } = ensurePatterns(fixturePath);
+  const classes = new Set<CommandClass>();
+  const skipPrefixes = ["((", "[[", "=(", "<<"].some((marker) => command.includes(marker));
+  for (const segment of splitSegments(command)) {
+    const cls = classifySegment(segment, main);
+    if (cls) classes.add(cls);
+    const added = classifyAddedSegment(segment, additional);
+    if (added) classes.add(added);
+
+    if (skipPrefixes) continue;
+    const stripped = stripLeadingPrefixes(segment);
+    if (stripped !== segment) {
+      const prefixed = classifyAddedSegment(stripped, main);
+      if (prefixed) classes.add(prefixed);
+      const addedPrefixed = classifyAddedSegment(stripped, additional);
+      if (addedPrefixed) classes.add(addedPrefixed);
+    }
+  }
+  return classes;
+}
+
+export function classifyCommandClasses(
+  command: string,
+  fixturePath: string = DEFAULT_FIXTURE_PATH,
+): { classes: Set<Exclude<CommandClass, "composite">>; preflight: boolean } {
+  const classes = collectClasses(command, fixturePath);
+  const preflight = classes.has("composite");
+  return { classes: new Set([...classes].filter((cls) => cls !== "composite")), preflight };
+}
+
 /**
  * command 文字列をコマンドクラスに分類する。マッチしなければ commandClass は undefined。
  * @param fixturePath テスト時などに差し替え可能。省略時は fixtures/command-classes.json を使う。
  */
 export function classifyCommand(command: string, fixturePath: string = DEFAULT_FIXTURE_PATH): ClassifyResult {
-  const patterns = ensurePatterns(fixturePath);
-  const segments = splitSegments(command);
-
-  const classes = new Set<CommandClass>();
-  for (const segment of segments) {
-    const cls = classifySegment(segment, patterns);
-    if (cls) classes.add(cls);
-  }
-
+  const classes = collectClasses(command, fixturePath);
   const suppressed = SUPPRESSION_PATTERN.test(command);
 
   if (classes.size === 0) return { commandClass: undefined, suppressed };

@@ -186,3 +186,11 @@ describe("formatAuditIndexHtml", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   });
 });
+
+it("shows D1-UNRECOGNIZED-RUNNER in Markdown and HTML", async () => {
+  const { formatAuditMarkdown } = await import("../src/audit.js");
+  const reasonCode = "D1-UNRECOGNIZED-RUNNER";
+  const result = makeResult({ verdicts: [verdict({ verdict: "unknown", reason_code: reasonCode })] });
+  expect(formatAuditHtml(result)).toContain(reasonCode);
+  expect(formatAuditMarkdown(result)).toContain(reasonCode);
+});

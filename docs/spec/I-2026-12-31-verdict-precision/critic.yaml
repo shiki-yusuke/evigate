@@ -1,0 +1,55 @@
+schema_version: "1.0"
+intent_id: I-2026-12-31-verdict-precision
+decision: pass
+confidence: medium
+per_lens:
+  - lens_id: lifecycle_management
+    result: applicable
+    finding: "辞書の拡張は ingest 時の command_class だけを変える。既存 DB に保存済みの event は古い分類のまま残り、再 ingest するまで D1 の誤りが続く。移行は行わず、CHANGELOG に再 ingest を書く（R14、PATH-07）。"
+    taxonomy: lifecycle_missed
+    evidence: "src/adapters/claude-code-transcript.ts:115 が classifyCommand を ingest 時に 1 回だけ呼び、src/store.ts が結果を保存する。"
+    knowledge_candidates: []
+  - lens_id: error_handling
+    result: applicable
+    finding: "初稿の R6 は heredoc の本文と引用符の中もキーワード照合の対象にしていた。ファイルを heredoc で書く session はほぼ必ず test という語を含むので、contradicted / D1 がほとんど出なくなる。heredoc 本文と引用符の中を取り除く規則（bash -c だけ中身を見る）を R6 に加え、TEST-13 を足した。"
+    taxonomy: wrong_assumption
+    evidence: "src/command-classify.ts の splitSegments は改行でも分割するので、heredoc の各行が独立したセグメントになる。"
+    knowledge_candidates: []
+  - lens_id: security
+    result: applicable
+    finding: "transcript の本文は信頼できない入力で、追加する正規表現（R1 の辞書、R9 の標識）が ReDoS の入口になる。入れ子の量指定子を禁じ、100 KB 入力の時間上限をテストにした（R16、TEST-12）。"
+    taxonomy: test_missing
+    evidence: "既存の辞書に `^tsc\\b.*--noEmit` のような `.*` を含むパターンがあり、同じ書き方を足しやすい。"
+    knowledge_candidates: []
+  - lens_id: performance
+    result: not_applicable
+  - lens_id: a11y
+    result: not_applicable
+  - lens_id: i18n
+    result: applicable
+    finding: "初稿の R9 は標識を文全体で探していた。日本語では「最後までテストが通りました」の `まで`、英語では \"After the fix, all tests pass.\" の after が完了報告を消してしまう。日本語は一致の始まりから文末まで、英語は文頭から一致の始まりまでに範囲を分け、when / once / after / before を標識から外した。初稿の例文「テストが通ることを確認しました」は現行の規則では元から一致しないので、「テストがパスすることを確認しました」に直した。"
+    taxonomy: context_variant_missed
+    evidence: "src/claims.ts の test_pass 規則は 通り / 通った / 通過 / パス / 成功 にだけ一致し、「通る」には一致しない。"
+    knowledge_candidates: []
+  - lens_id: architecture
+    result: not_applicable
+  - lens_id: test_coverage
+    result: applicable
+    finding: "突合表とは別に command_class と reason code の利用箇所を探し直した。mutation operator の M1 と M3 は「証拠が 0 件なら contradicted / D1」を期待値にしており、検査らしい未分類コマンドが残る実 transcript では新しい分岐と食い違う。初稿の表は PATH-03 を「参照しない」としていた。M1 と M3 の適用条件を狭める R17 と TEST-11 を足し、表を直した。audit の表示（PATH-04）は不明のままなので TEST-06 で確かめる。"
+    taxonomy: compatibility_missed
+    evidence: "src/eval-adapters/mutation-logic.ts:229-250（tryM1）と :297-315（M3）。grep で command_class の利用箇所は adapter / audit / audit-html / detectors / mutation-logic / schema / store の 7 ファイル。"
+    knowledge_candidates: []
+  - lens_id: documentation
+    result: applicable
+    finding: "新しい reason code と、exit code が隠れた検査を proven の根拠に数える既知の制約を README に書く必要がある（R14）。書かないと、利用者は proven を実際より強い保証として読む。"
+    taxonomy: observability_gap
+    evidence: "README.md が reason code を列挙している（grep で D1-UNVERIFIED / D2-PARTIAL-RERUN を確認）。"
+    knowledge_candidates: []
+halt_triggers: []
+missing_scenarios: []
+wrong_assumptions:
+  - "初稿は heredoc 本文と引用符の中をキーワード照合の対象にしていた（R6 で修正）"
+  - "初稿は条件文の標識を文全体で探していた（R9 で範囲を分けた）"
+  - "初稿は mutation harness が新しい分岐と無関係だとしていた（R17 を追加）"
+open_questions: []
+required_actions: []

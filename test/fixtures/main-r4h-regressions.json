@@ -1,0 +1,104 @@
+{
+  "revision": "814f4fc",
+  "reviews": [
+    {
+      "id": "major 1: redacted preflight in another cwd",
+      "commands": [
+        [
+          "pytest",
+          "ok"
+        ],
+        [
+          "./home/preflight && npm run lint && npm run build",
+          "ok",
+          "/other"
+        ]
+      ],
+      "main": [
+        "unknown",
+        "D2-UNRELATED-CWD",
+        []
+      ]
+    },
+    {
+      "id": "major 1: redacted preflight after a failure",
+      "commands": [
+        [
+          "pytest",
+          "error"
+        ],
+        [
+          "./home/preflight && npm run lint && npm run build",
+          "ok"
+        ]
+      ],
+      "reportCwd": "/project",
+      "main": [
+        "proven",
+        "D1",
+        [
+          0,
+          1
+        ]
+      ]
+    }
+  ],
+  "inactive": [
+    {
+      "command": "env | grep PATH",
+      "main": [
+        "contradicted",
+        "D1",
+        []
+      ]
+    },
+    {
+      "command": "python -m pip list",
+      "main": [
+        "contradicted",
+        "D1",
+        []
+      ]
+    },
+    {
+      "command": "python3 -m pip install -r requirements.txt",
+      "main": [
+        "contradicted",
+        "D1",
+        []
+      ]
+    },
+    {
+      "command": "npm --prefix web ci",
+      "main": [
+        "contradicted",
+        "D1",
+        []
+      ]
+    },
+    {
+      "command": "pnpm --prefix web install",
+      "main": [
+        "contradicted",
+        "D1",
+        []
+      ]
+    },
+    {
+      "command": "yarn --prefix \"web app\" remove sample",
+      "main": [
+        "contradicted",
+        "D1",
+        []
+      ]
+    },
+    {
+      "command": "(tox)",
+      "main": [
+        "contradicted",
+        "D1",
+        []
+      ]
+    }
+  ]
+}

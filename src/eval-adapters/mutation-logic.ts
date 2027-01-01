@@ -22,6 +22,7 @@
 // structural check only (selfValidate.ts). Only the detector-only Judge (judge.ts) may import
 // detectors.ts, and only at evaluation time -- never during generation.
 
+import { mayHaveRunCheck } from "../check-doubt.js";
 import type { Claim, CommandClass, Event, Verdict } from "../schema.js";
 
 export type OperatorId = "M1" | "M2" | "M3" | "M4" | "M5" | "M6" | "M7" | "M8";
@@ -84,11 +85,12 @@ interface CheckCandidate {
 
 /**
  * Plain structural query: for each test_pass/lint_clean/build_ok claim, list the command
- * events of the matching class that precede it. Never calls evaluateClaim/evaluateClaims.
+ * events of the matching class that precede it. M2, M4, and M6 also use the claim cwd when known.
+ * Never calls evaluateClaim/evaluateClaims.
  * Each tryMN function applies its own structural filter (single success / trailing success /
  * failure-then-success / ...) over this list.
  */
-function checkClaimCandidates(ctx: TranscriptContext): CheckCandidate[] {
+function checkClaimCandidates(ctx: TranscriptContext, scope: "claim" | "session" = "claim"): CheckCandidate[] {
   const out: CheckCandidate[] = [];
   for (const claim of ctx.claims) {
     if (claim.kind !== "test_pass" && claim.kind !== "lint_clean" && claim.kind !== "build_ok") continue;
@@ -101,6 +103,7 @@ function checkClaimCandidates(ctx: TranscriptContext): CheckCandidate[] {
           !e.suppressed &&
           e.command_class !== undefined &&
           classes.includes(e.command_class) &&
+          (scope === "session" || claim.cwd === undefined || e.cwd === claim.cwd) &&
           e.seq < claim.turn!,
       )
       .sort((a, b) => a.seq - b.seq);
@@ -142,6 +145,23 @@ function findToolUseBlock(obj: unknown, toolUseId: string | undefined): Record<s
   const content = obj.message.content;
   if (!Array.isArray(content)) return undefined;
   return content.find((b): b is Record<string, unknown> => isRecord(b) && b.type === "tool_use" && b.id === toolUseId);
+}
+
+function hasRepeatedToolUseId(rawLines: string[], toolUseId: string | undefined): boolean {
+  if (toolUseId === undefined) return false;
+  let found = false;
+  for (const line of rawLines) {
+    let obj: unknown;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!findToolUseBlock(obj, toolUseId)) continue;
+    if (found) return true;
+    found = true;
+  }
+  return false;
 }
 
 /** Appends a fake claim sentence to the end of a report line (an assistant text turn). */
@@ -226,9 +246,15 @@ function reportEventForClaim(ctx: TranscriptContext, claim: Claim): Event | unde
   return ctx.events.find((e) => e.type === "report" && e.seq === claim.turn);
 }
 
+function hasPossibleCheck(ctx: TranscriptContext, beforeSeq: number, deletedLines: number[] = []): boolean {
+  return ctx.events.some((e) => e.type === "command" && e.seq < beforeSeq &&
+    (e.evidence_ref.tool_use_source_line === undefined || !deletedLines.includes(e.evidence_ref.tool_use_source_line)) &&
+    e.redacted_input !== undefined && mayHaveRunCheck(e.redacted_input));
+}
+
 /** M1: delete the sole successful execution before the claim -> no evidence remains -> contradicted/D1. */
 export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
-  const candidate = checkClaimCandidates(ctx).find((c) => c.events.length === 1 && c.events[0]!.outcome?.status === "ok");
+  const candidate = checkClaimCandidates(ctx, "session").find((c) => c.events.length === 1 && c.events[0]!.outcome?.status === "ok");
   if (!candidate) return undefined;
   const ev = candidate.events[0]!;
   const useLine = ev.evidence_ref.tool_use_source_line;
@@ -239,6 +265,8 @@ export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
   if (reportLine === undefined) return undefined;
 
   const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
+  if (hasRepeatedToolUseId(ctx.rawLines, ev.evidence_ref.tool_use_id)) return undefined;
+  if (hasPossibleCheck(ctx, candidate.claim.turn!, targetLines)) return undefined;
   return {
     operator: "M1",
     claimKind: candidate.claim.kind,
@@ -299,6 +327,8 @@ export function tryM3(ctx: TranscriptContext): MutationOutput | undefined {
   const rep = reportEvent(ctx);
   const reportLine = rep?.evidence_ref.tool_use_source_line;
   if (!rep || reportLine === undefined) return undefined;
+  // Doubt is independent of kind, so no other kind can yield D1 here.
+  if (hasPossibleCheck(ctx, rep.seq)) return undefined;
   const kind = pickEligibleKind(ctx, ["test_pass", "lint_clean", "build_ok"]);
   if (!kind) return undefined;
 
@@ -327,7 +357,7 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     const last = events[events.length - 1]!;
     const secondLast = events[events.length - 2]!;
     if (last.outcome?.status !== "ok") continue;
-    if (secondLast.outcome?.status !== "error") continue;
+    if (secondLast.outcome?.status !== "error" || secondLast.command_class === "composite") continue;
     const useLine = last.evidence_ref.tool_use_source_line;
     const resultLine = last.evidence_ref.tool_result_source_line;
     if (useLine === undefined) continue;
@@ -336,6 +366,11 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     if (reportLine === undefined) continue;
 
     const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
+    if (ctx.events.some((event) => event !== last && targetLines.some((line) =>
+      line === event.evidence_ref.tool_use_source_line || line === event.evidence_ref.tool_result_source_line,
+    ))) continue;
+    // Stop here instead of trying a later candidate: r4g would have returned this one.
+    if (hasRepeatedToolUseId(ctx.rawLines, last.evidence_ref.tool_use_id)) return undefined;
     return {
       operator: "M4",
       claimKind: c.claim.kind,

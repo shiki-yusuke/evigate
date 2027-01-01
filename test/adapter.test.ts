@@ -165,3 +165,18 @@ describe("parseClaudeCodeTranscript", () => {
     expect(command.outcome?.status).toBe("ok");
   });
 });
+
+it("stores test classification for Python unittest during transcript parsing", async () => {
+  const { readFile, mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(path.join(tmpdir(), "evigate-python-runner-"));
+  try {
+    const source = await readFile(path.join(FIXTURES_DIR, "session-basic.jsonl"), "utf8");
+    const transcript = path.join(dir, "runner.jsonl");
+    await writeFile(transcript, source.replace('"npm test"', '"python3 -m unittest"'));
+    const parsed = await parseClaudeCodeTranscript(transcript);
+    expect(parsed.events.find((event) => event.type === "command")?.command_class).toBe("test");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
