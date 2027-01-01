@@ -1,6 +1,8 @@
 # evigate
 
-A local CLI that verifies AI coding agents' "done" claims against execution evidence (tests, commands, diffs, instruction compliance).
+**Your agent said "all tests pass". Did they?** evigate checks that claim against what actually
+ran in the session and answers `proven`, `contradicted` or `unknown`, with a reason code.
+It runs locally unless you opt into the LLM claim extractor.
 
 ## Try it
 
