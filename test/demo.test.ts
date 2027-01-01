@@ -45,10 +45,10 @@ describe("evigate demo", () => {
     expect(() => loadRedactDictionary()).toThrow();
   });
 
-  it("still shows all three verdicts when the OS user is called test", async () => {
-    machine.username = "test";
+  it.each(["test", "npm", "build", "lint", "passed"])("prints the same output when the OS user is called %s", async (name) => {
+    machine.username = name;
     try {
-      expect(await runDemo()).toContain("contradicted: 1 / proven: 1 / unknown: 1");
+      expect(await runDemo()).toBe(EXPECTED);
     } finally {
       machine.username = undefined;
     }
