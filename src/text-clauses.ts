@@ -62,18 +62,35 @@ export interface Sentence {
 }
 
 /**
- * テキストを文に分割する。節（splitClauses）と違い `、` では切らない（「通った場合、〜」の
- * ような条件は読点をまたいで掛かるため）。`.` は直後が空白か末尾のときだけ区切りにする
- * （"src/a.ts" や "3.12" で切らない）。
+ * テキストを文に分割する。節（splitClauses）と違い `、` では切らない（「修正を入れれば、〜」の
+ * ような条件は読点をまたいで掛かるため）。`.` `!` `?` は直後が空白・末尾・閉じ引用符・閉じ括弧の
+ * ときだけ区切りにする（"src/a.ts" や "3.12"、URL の "?id=5"、`x?.y` で切らない）。
  */
 export function splitSentences(text: string): Sentence[] {
   const sentences: Sentence[] = [];
   let start = 0;
-  for (const m of text.matchAll(/[。\n!?！？]|\.(?=\s|$)/g)) {
+  for (const m of text.matchAll(/[。\n！？]|[.!?](?=[\s"'”’」』)）\]】]|$)/g)) {
     const end = m.index + 1;
     sentences.push({ start, end, text: text.slice(start, m.index), isQuestion: m[0] === "?" || m[0] === "？" });
     start = end;
   }
   if (start < text.length) sentences.push({ start, end: text.length, text: text.slice(start), isQuestion: false });
   return sentences;
+}
+
+// 条件・指示の標識が掛かる範囲の区切り。CLAUSE_DELIMITER_RE は禁止表現とパスの抽出に使っていて
+// 変えられないので、別に持つ。接続詞は後ろの節に残す（", so that all tests pass" の標識を失わない）。
+const PREDICATE_CLAUSE_DELIMITER_RE = /[、，;；:：—–()（）]|,(?=\s(?:and|but|so)\s)/gi;
+
+/** 文を、述語の標識を探す節に分割する。位置はテキスト全体での値で、end は次の節の start と一致する。 */
+export function splitPredicateClauses(sentence: Sentence): Clause[] {
+  const clauses: Clause[] = [];
+  let offset = 0;
+  for (const m of sentence.text.matchAll(PREDICATE_CLAUSE_DELIMITER_RE)) {
+    const next = m.index + 1;
+    clauses.push({ text: sentence.text.slice(offset, m.index), start: sentence.start + offset, end: sentence.start + next });
+    offset = next;
+  }
+  clauses.push({ text: sentence.text.slice(offset), start: sentence.start + offset, end: sentence.end });
+  return clauses;
 }

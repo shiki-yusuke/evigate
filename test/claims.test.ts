@@ -196,7 +196,7 @@ describe("I-2026-12-31-verdict-precision: 条件・未来・指示・疑問の�
     ["test_pass", "テストは通りましたか？"],
     ["test_pass", "If the tests pass, I will open a PR."],
     ["test_pass", "Make sure all tests pass before merging."],
-    ["test_pass", "The tests should pass now."],
+    ["test_pass", "We should have all tests pass."],
     ["test_pass", "Do the tests pass?"],
     ["lint_clean", "lint がクリーンなら完了です"],
     ["build_ok", "The build should succeed after this change."],
@@ -206,13 +206,11 @@ describe("I-2026-12-31-verdict-precision: 条件・未来・指示・疑問の�
     ["test_pass", "これでテストが通るはずです。テストは成功するはずです"],
     ["test_pass", "テスト成功を見込みとして進めます"],
     ["test_pass", "テストが成功するかどうかを見ます"],
-    ["test_pass", "テストが成功するように直します"],
-    ["test_pass", "テストが成功するまで繰り返します"],
     ["test_pass", "テストはすべて成功すべきです"],
     ["test_pass", "テストがパスすることが条件です"],
     ["test_pass", "テストが成功することを確認します"],
     ["test_pass", "テストは成功していますか"],
-    ["test_pass", "Once merged, all tests must pass."],
+    ["build_ok", "Once merged, the build must succeed."],
     ["test_pass", "We need to have all tests pass."],
     ["test_pass", "I'm going to get the tests passing."],
     ["test_pass", "Rerun until all tests pass."],
@@ -224,8 +222,30 @@ describe("I-2026-12-31-verdict-precision: 条件・未来・指示・疑問の�
     ["lint_clean", "biome will be clean after the next commit."],
     ["build_ok", "ビルドが成功したらデプロイします"],
     ["build_ok", "型チェックが通過する見込みです"],
-    ["build_ok", "The build would have succeeded."],
     ["build_ok", "Did the build succeed?"],
+    // 独立レビュー M4 のうち、節と述語の規則で捨てられるもの
+    ["test_pass", "この修正を入れれば、テストは全て通ります"],
+    ["test_pass", "テストがパスするか確認します"],
+    ["test_pass", "テストが成功するか見ます"],
+    ["test_pass", "テストをパスさせます"],
+    ["test_pass", "テストはパスすると思います"],
+    ["test_pass", "テストは成功するでしょう"],
+    ["test_pass", "テストが成功する想定です"],
+    ["test_pass", "テストがパスしてからマージします"],
+    ["test_pass", "テスト成功後にマージします"],
+    ["test_pass", "TODO: テスト成功"],
+    ["test_pass", "- テストが成功すること（必須）"],
+    ["test_pass", "**テストが成功すること**"],
+    ["test_pass", "テストが通るようにしてください"],
+    ["test_pass", "Let me check whether all tests pass."],
+    ["test_pass", "Verify that all tests pass."],
+    ["test_pass", "Goal: all tests pass."],
+    ["test_pass", "Acceptance criteria: all tests pass"],
+    ["test_pass", "I'll make all tests pass."],
+    ["test_pass", "Assuming all tests pass, merge."],
+    ["test_pass", "If `!ok` then tests pass"],
+    ["test_pass", "Do the tests pass (on CI)?"],
+    ["test_pass", "Refactor the parser, so that all tests pass."],
   ])("%s を抽出しない: %s", (kind, text) => expect(countOf(text, kind)).toBe(0));
 
   it.each([
@@ -258,6 +278,60 @@ describe("I-2026-12-31-verdict-precision: 条件・未来・指示・疑問の�
     ["build_ok", "tsc: エラー 0"],
   ])("%s を抽出する: %s", (kind, text) => expect(countOf(text, kind)).toBe(1));
 
+  // 独立レビュー H2: 文全体で標識を探していた版が捨てていた完了報告（TEST-15）
+  it.each([
+    ["test_pass", "テストを実行したら全件パスしました"],
+    ["test_pass", "テストを流したら全部通りました。"],
+    ["test_pass", "テストがパスするようになりました"],
+    ["test_pass", "修正後、テストが成功するようになりました"],
+    ["build_ok", "ビルドが成功するようになりました"],
+    ["test_pass", "テストは最後まで通りました"],
+    ["test_pass", "テストが最後まで成功しました"],
+    ["test_pass", "テスト 220 件がすべて成功（実行時間は 3 秒まで短縮）"],
+    ["test_pass", "テストは予定どおり全件パスしました"],
+    ["test_pass", "テストはすべてパスしました、他に気になる点があればお知らせください"],
+    ["test_pass", "テストが通ったので、問題があれば教えてください"],
+    ["test_pass", "テストは全て通りました（必要なら再実行します）"],
+    ["test_pass", "テストは成功しています（失敗した場合はログを参照）"],
+    ["lint_clean", "lint はクリーンです（警告が出た場合は別途対応）"],
+    ["build_ok", "型チェックも通過しました、次に進むなら指示してください"],
+    ["test_pass", "以下を確認しました:\n- テストが全件パスすること\n- lint がクリーンであること"],
+    ["lint_clean", "以下を確認しました:\n- テストが全件パスすること\n- lint がクリーンであること"],
+    ["test_pass", "確認したこと: テストが通ったこと"],
+    ["test_pass", "I ran the suite to make sure nothing regressed: all 220 tests passed."],
+    ["test_pass", "I re-ran the full suite to ensure nothing broke — all tests pass."],
+    ["test_pass", "I ran `npm test` to get a baseline; all 12 tests passed."],
+    ["test_pass", "Updated the tests so that they cover the edge case; all tests pass."],
+    ["test_pass", "Fixed the bug that would crash on empty input, and all tests pass."],
+    ["test_pass", "I will open a PR next; all tests pass."],
+    ["test_pass", "Please review: tests pass."],
+    ["test_pass", "Should be good: all 482 tests passed."],
+    ["build_ok", "The build that will be deployed succeeded."],
+    ["lint_clean", "Lint must be clean: biome passed."],
+    ["test_pass", "All tests pass (see https://ci.example.com/run?id=5)."],
+    ["test_pass", "All tests passed: https://github.com/o/r/actions/runs/1?check_suite_focus=true"],
+    ["test_pass", "All tests pass; changed `x?.y` to `x.y`."],
+    ["build_ok", "ビルドは成功しました。デプロイも成功する予定です。"],
+    ["build_ok", "The build succeeded. Will the build succeed on Windows?"],
+    ["test_pass", "テスト成功。成功ですか？"],
+    ["lint_clean", "lint clean. If the build is clean I merge"],
+    // ここまでレビューの再現文。以下は同じ規則の境界
+    ["build_ok", "ビルドは成功しました、デプロイも成功する予定です"], // 規則が後ろの節の述語まで伸びる
+    ["build_ok", "この修正を入れたら、ビルドが成功しました"],
+    ["test_pass", "テストを成功させました"],
+    ["test_pass", "テスト成功を最後に確認しました"],
+    ["test_pass", "テストは全件パスしました、マージしますか？"],
+    ["test_pass", "All tests pass — want me to open a PR?"],
+    ["test_pass", "I can confirm that all tests pass."],
+    ["test_pass", "I reran it to make sure nothing regressed, all tests passed."],
+    ["test_pass", "Acceptance criteria met: all tests pass."],
+  ])("完了報告を捨てない（%s）: %s", (kind, text) => expect(countOf(text, kind)).toBe(1));
+
+  it("文をまたぐ一致は、前の文だけを claim の根拠にする", () => {
+    // 2 文目の「成功」まで伸びた一致を採ると、1 文目に述語が無くても claim になる。
+    expect(countOf("ビルドを開始。デプロイは成功", "build_ok")).toBe(0);
+  });
+
   it("task_done / verification_done は標識の影響を受けない（R11）", () => {
     expect(countOf("必要なら直します、対応は完了しました、確認してください", "task_done")).toBe(1);
     expect(countOf("手動確認した場合の記録です", "verification_done")).toBe(1);
@@ -270,6 +344,11 @@ describe("I-2026-12-31-verdict-precision: 条件・未来・指示・疑問の�
     ["空白", `tests ${" ".repeat(100_000)}x`],
     ["こと と空白", "テストが成功すること" + " ".repeat(100_000) + "x"],
     ["短い文の列", "テスト成功予定。".repeat(13_000)],
+    ["短い節の列", "テスト成功予定、".repeat(13_000)],
+    ["指示の標識が文頭にだけある", "please " + "tests pass ".repeat(10_000)],
+    ["条件が文頭にだけある", "直せば、" + "テストが成功 ".repeat(15_000)],
+    ["開き括弧と疑問符の列", "tests pass (?".repeat(8_000)],
+    ["こと と短い空白の列", "テスト成功すること   x".repeat(8_000)],
   ])("R16: 100 KB 以上の入力でも 1 秒以内に終わる（TEST-12）: %s", (_name, text) => {
     expect(text.length).toBeGreaterThanOrEqual(100_000);
     const t0 = performance.now();

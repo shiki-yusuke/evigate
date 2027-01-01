@@ -183,12 +183,55 @@ function stripNpxYes(segment: string): string {
   return `npx ${segment.slice(pos)}`;
 }
 
+// 付いていれば、runner を起動しても検査そのものは走らないオプション。
+const NON_RUNNING_OPTIONS = new Set("--version -V --help --list --listTests --collect-only --co --no-run --dry-run".split(" "));
+// tox / nox の環境名のうち、テスト以外を指すもの。
+const NON_TEST_ENV_RE = /lint|docs|fmt|format|type|mypy/i;
+
+/** `tox -e lint,docs` / `nox -s lint docs` で選ばれた環境の名前。指定が無ければ空。 */
+function selectedEnvs(tokens: string[]): string[] {
+  const envs: string[] = [];
+  let selecting = false;
+  for (const token of tokens.slice(1)) {
+    if (token === "--") break; // 以降は中のコマンドへ渡す引数
+    const flag = /^(?:-e|-s|--sessions?)(?:=(.*))?$/.exec(token);
+    if (flag) {
+      selecting = flag[1] === undefined;
+      if (flag[1]) envs.push(...flag[1].split(","));
+    } else if (token.startsWith("-")) {
+      selecting = false;
+    } else if (selecting) {
+      envs.push(...token.split(","));
+      selecting = tokens[0] === "nox"; // nox の -s だけが複数の値を取る
+    }
+  }
+  return envs.filter((env) => env.length > 0);
+}
+
+/** R19: 版の表示・一覧・コンパイルだけの呼び出しと、テスト以外の環境だけを選んだ tox / nox。 */
+function isNonRunningInvocation(segment: string): boolean {
+  const tokens = segment.split(/\s+/);
+  if (tokens.some((t) => NON_RUNNING_OPTIONS.has(t.split("=", 1)[0]!))) return true;
+  if (/^(?:(?:npx|pnpm\s+exec)\s+)?biome\s+format(?=\s|$)/i.test(segment)) return true;
+
+  const head = tokens[0];
+  if (head === "go" && tokens[1] === "test") return tokens.some((t) => t === "-c" || t === "-list" || t.startsWith("-list="));
+  if (head === "tox" || head === "nox") {
+    if (tokens.includes("-l")) return true;
+    const envs = selectedEnvs(tokens);
+    // `tox -e py313,lint` はテストも走るので、全部がテスト以外のときだけ外す。
+    return envs.length > 0 && envs.every((env) => NON_TEST_ENV_RE.test(env));
+  }
+  return false;
+}
+
 function classifySegment(rawSegment: string, patterns: { cls: CommandClass; regex: RegExp }[]): CommandClass | undefined {
   const segment = stripNpxYes(stripCommandPrefix(rawSegment));
   const withoutPath = normalizeLeadingPath(segment);
   const normalized = withoutPath === undefined ? undefined : stripNpxYes(withoutPath);
   if (DENYLISTED_HEAD.test(segment)) return undefined;
   if (normalized !== undefined && DENYLISTED_HEAD.test(normalized)) return undefined;
+  if (isNonRunningInvocation(normalized ?? segment)) return undefined;
 
   for (const { cls, regex } of patterns) {
     if (regex.test(segment)) return cls;
@@ -203,15 +246,19 @@ function classifySegment(rawSegment: string, patterns: { cls: CommandClass; rege
  */
 export function classifyCommand(command: string, fixturePath: string = DEFAULT_FIXTURE_PATH): ClassifyResult {
   const patterns = ensurePatterns(fixturePath);
-  const segments = splitSegments(command);
+  // R18: 引用符や heredoc の中の `|` と改行で分割すると、検索パターンや commit 本文の途中が
+  // セグメントの先頭になり、検査の実行に見えてしまう。分割より前に隠す。
+  const { text } = maskQuotesAndComments(stripHeredocBodies(command));
 
   const classes = new Set<CommandClass>();
-  for (const segment of segments) {
-    const cls = classifySegment(segment, patterns);
+  let openParens = 0;
+  for (const segment of splitSegments(text)) {
+    const cls = classifySegment(stripClosingParens(segment, openParens), patterns);
     if (cls) classes.add(cls);
+    openParens = parensAfter(segment, openParens);
   }
 
-  const suppressed = SUPPRESSION_PATTERN.test(command);
+  const suppressed = SUPPRESSION_PATTERN.test(text);
 
   if (classes.size === 0) return { commandClass: undefined, suppressed };
   if (classes.size === 1) return { commandClass: [...classes][0], suppressed };
@@ -223,36 +270,73 @@ export type CheckKind = "test_pass" | "lint_clean" | "build_ok";
 
 function keywordPattern(words: string): RegExp {
   // 境界を限定した独立トークンだけに一致させる（latest.txt や contest を拾わない）。
-  return new RegExp(`(?:^|[\\s/._:=-])(?:${words})(?=$|[\\s/._:=-])`, "i");
+  return new RegExp(`(?:^|[/._:-])(?:check|ci|verify|validate|preflight|${words})(?=$|[/._:-])`, "i");
 }
 
 const CHECK_KEYWORDS: Record<CheckKind, RegExp> = {
-  test_pass: keywordPattern("test|tests|spec|specs|unittest|pytest|vitest|jest|mocha|rspec|phpunit|tox|nox|ctest|e2e|check"),
-  lint_clean: keywordPattern("lint|eslint|biome|ruff|flake8|pylint|clippy|rubocop|stylelint|shellcheck|check"),
-  build_ok: keywordPattern("build|tsc|typecheck|mypy|pyright|compile|check"),
+  test_pass: keywordPattern(
+    "test|tests|runtests|unittests|spec|specs|unittest|pytest|vitest|jest|mocha|rspec|phpunit|tox|nox|ctest|e2e",
+  ),
+  lint_clean: keywordPattern("lint|eslint|biome|ruff|flake8|pylint|clippy|rubocop|stylelint|shellcheck"),
+  build_ok: keywordPattern("build|tsc|typecheck|mypy|pyright|compile"),
 };
+// 整形の確認（`npm run format:check`）は 3 種のどの検査でもないので、その `check` は数えない。
+const FORMAT_CHECK_RE = /(?:format|fmt|prettier)[:._-]check|check[:._-](?:format|fmt)/gi;
 
-// 引数にキーワードが現れても検査を実行しない語。
-const NON_EXECUTING_HEADS = new Set(
-  (
-    "type hash echo printf rg grep cat sed less more head tail git ls cd mkdir rm cp mv touch find wc diff " +
-    "chmod open code pwd export source which curl kill"
-  ).split(" "),
-);
+function words(list: string): ReadonlySet<string> {
+  return new Set(list.split(" "));
+}
+
 // ループや分岐の見出しと終わり。語を並べるだけで、コマンドは実行しない。
-const COMPOUND_HEADS = new Set(["for", "case", "select", "function", "done", "fi", "esac"]);
-const SHELL_HEADS = new Set(["bash", "sh", "zsh"]);
+const COMPOUND_HEADS = words("for case select function done fi esac");
+const SHELL_HEADS = words("bash sh zsh");
+const INTERPRETER_RE = /^(?:node|python(?:3(?:\.\d+)?)?|bash|sh|zsh|ruby|perl|php|tsx|ts-node|source|\.)$/;
+const INTERPRETER_VALUE_OPTIONS = words("-r --require --import --loader --experimental-loader --tsconfig -W -X");
+const INFO_OPTIONS = words("--version -V --help");
+const NO_OPTIONS: ReadonlySet<string> = new Set();
 
-// パッケージの導入・削除。`npm install vitest` は検査の実行ではない。
-const PACKAGE_MANAGEMENT = [
-  /^(?:npm|pnpm|yarn|bun)\s+(?:install|i|add|remove|uninstall|ci|update|up)(?=\s|$)/,
-  /^pip3?\s+(?:install|uninstall)(?=\s|$)/,
-  /^uv\s+(?:add|remove|sync|pip)(?=\s|$)/,
-  /^poetry\s+(?:add|install)(?=\s|$)/,
-  /^(?:brew|gem|apt|apt-get)\s+install(?=\s|$)/,
-  /^cargo\s+(?:add|install)(?=\s|$)/,
-  /^go\s+(?:get|install)(?=\s|$)/,
-];
+// 後ろに書かれた別のコマンドを実行する前置き。値は「次の語を値に取るオプション」。
+const WRAPPERS = new Map<string, ReadonlySet<string>>([
+  ["env", words("-u -C")],
+  ["time", NO_OPTIONS],
+  ["command", NO_OPTIONS],
+  ["sudo", words("-u -g")],
+  ["nohup", NO_OPTIONS],
+  ["nice", words("-n")],
+  ["timeout", words("-k -s")],
+  ["xargs", words("-n -I -P -L")],
+  ["npx", words("-p --package")],
+  ["bunx", words("-p --package")],
+]);
+
+// サブコマンドやタスク名で中身が決まる runner。値は、検査ではないサブコマンド（導入・削除・照会）。
+const JS_PACKAGE_COMMANDS = words("install i add remove uninstall ci update up view ls list info pkg why outdated config");
+const RUNNERS = new Map<string, ReadonlySet<string>>([
+  ...["npm", "pnpm", "yarn", "bun"].map((head) => [head, JS_PACKAGE_COMMANDS] as const),
+  ["uv", words("add remove sync pip")],
+  ["poetry", words("add install show")],
+  ["cargo", words("add install")],
+  ["go", words("get install")],
+  ..."make just task rake nx turbo gradle gradlew mvn dotnet deno hatch pdm composer bazel docker bundle"
+    .split(" ")
+    .map((head) => [head, NO_OPTIONS] as const),
+]);
+// `uv run python -m unittest` のように、後ろに任意のコマンドを取るサブコマンド。
+const EXEC_SUBCOMMANDS = new Map<string, ReadonlySet<string>>([
+  ...["uv", "poetry", "hatch", "pdm"].map((head) => [head, words("run")] as const),
+  ...["npm", "pnpm", "yarn", "bun", "bundle"].map((head) => [head, words("exec x dlx")] as const),
+]);
+const RUNNER_VALUE_OPTIONS = words(
+  "--prefix --filter -F -C --cwd --dir --directory --workspace -f --file -p --project --package --manifest-path --with",
+);
+// 同じ綴りでも runner によって値を取らないもの（`pnpm -w`、`nx -t test`）があるので分ける。
+const RUNNER_EXTRA_VALUE_OPTIONS = new Map<string, ReadonlySet<string>>([
+  ["npm", words("-w")],
+  ["docker", words("-t --tag --target --build-arg -v -e -w --name")],
+]);
+
+// `bash -c` と `$(...)` の入れ子をたどる深さの上限（信頼できない入力で再帰を伸ばさない）。
+const MAX_NESTING = 5;
 
 /**
  * heredoc の本文を取り除く。ファイルへ書き出す文章を検査の実行と見なさないため。
@@ -286,9 +370,14 @@ function stripHeredocBodies(command: string): string {
   return out.join("\n");
 }
 
+// 引用符を外しても 1 語のまま変わらない文字列（`"$ROOT/node_modules/.bin/vitest"` など）。
+const PLAIN_WORD_RE = /^[\w./$@{}~+:][\w./$@{}~+:-]*$/;
+
 /**
  * コメントを消し、引用符で囲まれた文字列を NUL で挟んだ番号に置き換える。
  * 番号にするのは、区切り文字の分割（splitSegments）の後で `bash -c` の中身だけを引き直すため。
+ * 空白も区切り文字も含まない 1 語は、シェルと同じく引用符だけを外す（実行ファイルのパスを
+ * 引用符で囲んだ実行を見失わないため。区切りを含まないので、新しいセグメントは生まれない）。
  */
 function maskQuotesAndComments(command: string): { text: string; quoted: string[] } {
   const src = command.replaceAll("\0", "");
@@ -296,11 +385,19 @@ function maskQuotesAndComments(command: string): { text: string; quoted: string[
   let text = "";
   let unclosedDouble = false;
   let unclosedSingle = false;
+  const mask = (content: string): string => {
+    if (PLAIN_WORD_RE.test(content)) return content;
+    quoted.push(content);
+    return `\0${quoted.length - 1}\0`;
+  };
 
   for (let i = 0; i < src.length; i += 1) {
     const c = src[i]!;
     if (c === "\\" && /["'\\#]/.test(src[i + 1] ?? "")) {
       text += c + src[i + 1]!;
+      i += 1;
+    } else if (c === "\\" && /[|;&]/.test(src[i + 1] ?? "")) {
+      text += "_"; // エスケープした区切り文字（`grep a\|b`）は、ただの文字
       i += 1;
     } else if (c === "#" && (i === 0 || /[\s;|&]/.test(src[i - 1]!))) {
       // 引用符より先に見る。`# don't` のアポストロフィを引用符の始まりにしないため。
@@ -313,8 +410,7 @@ function maskQuotesAndComments(command: string): { text: string; quoted: string[
         text += c;
         continue;
       }
-      text += `\0${quoted.length}\0`;
-      quoted.push(src.slice(i + 1, end));
+      text += mask(src.slice(i + 1, end));
       i = end;
     } else if (c === '"' && !unclosedDouble) {
       let end = i + 1;
@@ -324,8 +420,7 @@ function maskQuotesAndComments(command: string): { text: string; quoted: string[
         text += c;
         continue;
       }
-      text += `\0${quoted.length}\0`;
-      quoted.push(src.slice(i + 1, end).replace(/\\(["\\$`])/g, "$1"));
+      text += mask(src.slice(i + 1, end).replace(/\\(["\\$`])/g, "$1"));
       i = end;
     } else {
       text += c;
@@ -352,7 +447,123 @@ function stripClosingParens(text: string, openParens: number): string {
   return text.slice(0, end);
 }
 
-function isCheckLikeSegment(segment: string, openParens: number, quoted: string[], kind: CheckKind): boolean {
+/** segment を読み終えた時点で開いたままの `(` の数。 */
+function parensAfter(segment: string, openParens: number): number {
+  return Math.max(0, openParens + countOf(segment, "(") - countOf(segment, ")"));
+}
+
+/** リダイレクトを対象の語ごと取り除く。`> test.log` の出力先を検査の名前と取り違えないため。 */
+function stripRedirects(text: string): string {
+  return text.replace(/(?<![<>])[&\d]?(?:>>|>\||>|<)&?[ \t]*[^\s;|&<>()]+/g, " ");
+}
+
+function basename(token: string): string {
+  return token.slice(token.lastIndexOf("/") + 1);
+}
+
+/** from 以降で最初の、オプションでもその値でもない語の位置。無ければ tokens.length。 */
+function nextOperand(tokens: string[], from: number, ...valueOptions: ReadonlySet<string>[]): number {
+  let i = from;
+  while (i < tokens.length && tokens[i]!.startsWith("-")) i += valueOptions.some((set) => set.has(tokens[i]!)) ? 2 : 1;
+  return Math.min(i, tokens.length);
+}
+
+/** token が `-lc` のような短いオプションの束で、letters のどれかを含むか。 */
+function isBundleWith(token: string, letters: RegExp): boolean {
+  return token.length <= 8 && /^-[A-Za-z]+$/.test(token) && letters.test(token);
+}
+
+function matchesKeyword(token: string | undefined, kind: CheckKind): boolean {
+  return token !== undefined && CHECK_KEYWORDS[kind].test(token.replace(FORMAT_CHECK_RE, ""));
+}
+
+/** R6 (c): インタプリタに渡したスクリプトかモジュールが検査らしいか。args はインタプリタ名より後ろの語。 */
+function isCheckLikeInterpreterCall(head: string, args: string[], quoted: string[], kind: CheckKind, depth: number): boolean {
+  const isShell = SHELL_HEADS.has(head);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (isShell && isBundleWith(arg, /c/)) {
+      const script = args[nextOperand(args, i + 1)];
+      return script !== undefined && isCheckLikeAt(script.replace(/\0(\d+)\0/g, (_, n: string) => quoted[Number(n)]!), kind, depth + 1);
+    }
+    if (isShell && isBundleWith(arg, /o$/)) {
+      i += 1; // `-euo pipefail`
+    } else if (!isShell && arg === "-m") {
+      // `python -m coverage run -m pytest` のように 2 つ目の -m が本体のことがある。
+      return args.some((module, j) => j > i && args[j - 1] === "-m" && matchesKeyword(module, kind));
+    } else if (!isShell && (arg === "--eval" || arg === "--print" || isBundleWith(arg, head === "php" ? /r/ : /[cep]/))) {
+      return false; // 引数はコード片で、ファイルの実行ではない
+    } else if (head === "node" && arg === "--test") {
+      return kind === "test_pass";
+    } else if (!isShell && INTERPRETER_VALUE_OPTIONS.has(arg)) {
+      i += 1;
+    } else if (!arg.startsWith("-")) {
+      return matchesKeyword(arg, kind);
+    }
+  }
+  return false;
+}
+
+/**
+ * 1 つの単純コマンドが検査らしいか。キーワードは「実行されるもの」の位置だけで照合する。
+ * 引数のパスまで見ると、`test/` のある repo ではほとんどのコマンドが当たり、虚偽の報告が unknown に緩む。
+ * 表示・検索系の語は、それ自体がキーワードでも runner でもないので、この規則だけで外れる
+ * （例外は組み込みの `test`）。
+ */
+function isCheckLikeInvocation(tokens: string[], quoted: string[], kind: CheckKind, depth: number): boolean {
+  if (tokens.some((t) => INFO_OPTIONS.has(t))) return false;
+
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i]!;
+    if (/^[A-Za-z_]\w*=/.test(token)) {
+      i += 1; // `env` や `sudo` の後ろの代入
+      continue;
+    }
+    const head = basename(token);
+    const wrapperOptions = WRAPPERS.get(head);
+    if (wrapperOptions) {
+      if (head === "command" && tokens[i + 1] === "-v") return false; // 存在確認だけで、実行はしない
+      i = nextOperand(tokens, i + 1, wrapperOptions);
+      if (head === "timeout") i += 1; // 制限時間
+      continue;
+    }
+
+    if (COMPOUND_HEADS.has(token) || /^(?:\/(?:usr\/)?bin\/)?test$/.test(token)) return false;
+    if ((head === "ruff" || head === "biome") && tokens[nextOperand(tokens, i + 1)] === "format") return false;
+    if (matchesKeyword(head, kind)) return true;
+    // `$py -m unittest` のように変数で受けた runner は、インタプリタとして読む。
+    if (INTERPRETER_RE.test(head) || /^\$[^/]*$/.test(token)) {
+      return isCheckLikeInterpreterCall(head, tokens.slice(i + 1), quoted, kind, depth);
+    }
+
+    const packageCommands = RUNNERS.get(head);
+    if (!packageCommands) return false;
+    const valueOptions = [RUNNER_VALUE_OPTIONS, RUNNER_EXTRA_VALUE_OPTIONS.get(head) ?? NO_OPTIONS];
+    let first = nextOperand(tokens, i + 1, ...valueOptions);
+    if (head === "yarn" && tokens[first] === "workspace") first = nextOperand(tokens, first + 2, ...valueOptions);
+    if (first >= tokens.length || packageCommands.has(tokens[first]!)) return false;
+    const second = nextOperand(tokens, first + 1, ...valueOptions);
+    if (matchesKeyword(tokens[first], kind) || matchesKeyword(tokens[second], kind)) return true;
+    if (!EXEC_SUBCOMMANDS.get(head)?.has(tokens[first]!)) return false;
+    i = second;
+  }
+  return false;
+}
+
+/** 代入の右辺が `$(...)` かバッククォートなら、その中身を判定する（`out=$(npm test 2>&1)`）。 */
+function isCheckLikeSubstitution(value: string, quoted: string[], kind: CheckKind, depth: number): boolean {
+  const masked = /^\0(\d+)\0$/.exec(value);
+  const source = masked ? quoted[Number(masked[1])]! : value;
+  let body: string;
+  if (source.startsWith("$(") && !source.startsWith("$((")) body = source.slice(2, source.endsWith(")") ? -1 : undefined);
+  else if (source.startsWith("`")) body = source.slice(1, source.endsWith("`") ? -1 : undefined);
+  else return false;
+  // 引用符の中にあった文字列は、まだ前処理を通っていない。
+  return masked ? isCheckLikeAt(body, kind, depth + 1) : isCheckLikeMasked(body, quoted, kind, depth + 1);
+}
+
+function isCheckLikeSegment(segment: string, openParens: number, quoted: string[], kind: CheckKind, depth: number): boolean {
   let pos = 0;
   for (;;) {
     const reserved = /(?:(?:do|then|else|elif|if|while|until|!|\{)(?=\s|$)|\()/y;
@@ -361,33 +572,38 @@ function isCheckLikeSegment(segment: string, openParens: number, quoted: string[
       pos = skipSpaces(segment, reserved.lastIndex);
       continue;
     }
-    const lookup = /command\s+-[vV](?=\s|$)/y; // 存在確認だけで、実行はしない
-    lookup.lastIndex = pos;
-    if (lookup.test(segment)) return false;
-
-    const next = skipOnePrefix(segment, pos);
-    if (next === pos) break;
-    pos = next;
+    const assignment = /[A-Za-z_]\w*=/y;
+    assignment.lastIndex = pos;
+    if (!assignment.test(segment)) break;
+    const end = skipShellWord(segment, assignment.lastIndex);
+    if (isCheckLikeSubstitution(segment.slice(assignment.lastIndex, end), quoted, kind, depth)) return true;
+    pos = skipSpaces(segment, end);
   }
 
   const body = stripClosingParens(segment.slice(pos), openParens + countOf(segment.slice(0, pos), "("));
-  if (body.length === 0) return false; // 代入だけのセグメント
+  const command = body.replace(/^[^\s()]*\)/, ""); // `case` の見出し（`test) ...`）は実行ではない
+  const tokens = command.split(/\s+/).filter((t) => t.length > 0);
+  // `X=\`cd web && ./test.sh\`` を分割した後半には、閉じるバッククォートが残る。
+  const last = tokens.length - 1;
+  if (last >= 0 && tokens[last]!.endsWith("`")) tokens[last] = tokens[last]!.slice(0, -1);
+  return isCheckLikeInvocation(tokens, quoted, kind, depth);
+}
 
-  const headToken = /^[^\s<>()]*/.exec(body)![0];
-  const head = headToken.slice(headToken.lastIndexOf("/") + 1);
-  if (NON_EXECUTING_HEADS.has(head) || COMPOUND_HEADS.has(head)) return false;
-  const bodyWithBareHead = head + body.slice(headToken.length);
-  if (PACKAGE_MANAGEMENT.some((re) => re.test(bodyWithBareHead))) return false;
-
-  if (SHELL_HEADS.has(head)) {
-    const flag = /\s-l?c(?=[\s\0]|$)/.exec(body);
-    const script = flag && /\0(\d+)\0/.exec(body.slice(flag.index));
-    if (script && isCheckLike(quoted[Number(script[1])]!, kind)) return true;
+function isCheckLikeMasked(text: string, quoted: string[], kind: CheckKind, depth: number): boolean {
+  if (depth > MAX_NESTING) return false;
+  let openParens = 0;
+  for (const segment of splitSegments(text)) {
+    if (isCheckLikeSegment(segment, openParens, quoted, kind, depth)) return true;
+    openParens = parensAfter(segment, openParens);
   }
+  return false;
+}
 
-  // 剥がした前置きも照合する（`MODE=test ./run.sh` は検査らしい）。
-  const keyword = CHECK_KEYWORDS[kind];
-  return [segment.slice(0, pos), body].some((part) => keyword.test(part.replace(/\0\d+\0/g, "")));
+function isCheckLikeAt(command: string, kind: CheckKind, depth: number): boolean {
+  // 行の継続を先につなぐ。`git add \` の次の行にあるパスを、コマンドの先頭と取り違えないため。
+  const joined = command.replaceAll("\\\n", " ");
+  const { text, quoted } = maskQuotesAndComments(stripHeredocBodies(joined));
+  return isCheckLikeMasked(stripRedirects(text), quoted, kind, depth);
 }
 
 /**
@@ -395,13 +611,7 @@ function isCheckLikeSegment(segment: string, openParens: number, quoted: string[
  * 自作スクリプトの実行を見分けるためのもので、検査に成功した証拠には使わない。
  */
 export function isCheckLike(command: string, kind: CheckKind): boolean {
-  const { text, quoted } = maskQuotesAndComments(stripHeredocBodies(command));
-  let openParens = 0;
-  for (const segment of splitSegments(text)) {
-    if (isCheckLikeSegment(segment, openParens, quoted, kind)) return true;
-    openParens = Math.max(0, openParens + countOf(segment, "(") - countOf(segment, ")"));
-  }
-  return false;
+  return isCheckLikeAt(command, kind, 0);
 }
 
 /**

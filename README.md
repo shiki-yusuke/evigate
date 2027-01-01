@@ -44,6 +44,8 @@ For `test_pass` / `lint_clean` / `build_ok` claims, the reason codes are:
 | `unknown` | `D2-COMPOSITE-AMBIGUOUS` | A composite command failed, so the failing step can't be identified. |
 | `unknown` | `D2-UNRELATED-CWD` | Matching checks ran only in a different (or ambiguous) working directory. |
 
+**Known limitation.** `proven` means that a matching check ran and the transcript recorded no error for it. If the command hides the exit code behind a pipe (`npm test 2>&1 | tail -20`), the transcript records the exit code of `tail`, and a failing run can still look successful. evigate does not detect this yet.
+
 ## Quick start
 
 Node.js 22.14.0 or later is required. Use the latest security patch of Node.js 22, 24, or 26. The 22.14.0 floor comes from better-sqlite3 13, which needs Node-API 10. On platforms without a prebuilt better-sqlite3 binary, `npm install` no longer compiles it automatically; follow better-sqlite3's [compilation guide](https://github.com/WiseLibs/better-sqlite3/blob/v13.2.0/docs/compilation.md).

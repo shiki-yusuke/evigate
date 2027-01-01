@@ -28,10 +28,12 @@
 //
 // 2026-12-31（I-2026-12-31-verdict-precision R9）: 「テストが成功した時点で〜」のような条件・
 // 未来・指示・疑問の文を test_pass / lint_clean / build_ok の完了報告として拾い、
-// contradicted/D1 にしていた。一致を含む文に標識があればその一致を捨てる。
+// contradicted/D1 にしていた。一致の述語を含む節に標識があれば、その一致を捨てる。文全体で探すと
+// 「テストを実行したら全件パスしました」のような完了報告まで捨て、虚偽の報告が検査されずに通る。
+// claim を落とす害の方が大きいので、迷う形は抽出する。
 
 import { redact } from "./redact.js";
-import { extractPathTokens, findClauseContaining, splitClauses, splitSentences } from "./text-clauses.js";
+import { extractPathTokens, findClauseContaining, splitClauses, splitPredicateClauses, splitSentences } from "./text-clauses.js";
 import type { Claim, Event } from "./schema.js";
 
 export interface ClaimExtractor {
@@ -117,51 +119,156 @@ const RULES: Rule[] = [
 // R9 の対象。それ以外の kind は従来の否定ガードだけで判定する（R11）。
 const HEDGE_GUARDED_KINDS: ReadonlySet<Claim["kind"]> = new Set(["test_pass", "lint_clean", "build_ok"]);
 
-// 日本語の標識は述語の後ろに付くので「一致の始まりから文末まで」で探す
-// （「最後までテストが通りました」の「まで」は一致より前なので当たらない）。
-// 「こと」は「〜することを確認しました」が完了報告なので、文末か特定の語が続くときに限る。
-const JA_HEDGE_RE =
-  /たら|すれば|れば|なら|時点で|場合|はず|予定|見込み|かどうか|ように|まで|べき|してください|ですか|でしょうか|ますか|こと(?=\s*$|を確認して|を確認する|を確認します|が条件|が目標)/g;
+// 日本語の標識は述語の後ろに付くので「述語から節の終わりまで」で探す
+// （「最後まで通りました」「実行したら全件パスしました」の標識は述語より前なので当たらない）。
+// - 「こと」は「〜することを確認しました」が完了報告なので、節の末尾か特定の語が続くときに限る。
+//   「通ったこと」で終わる節は、済んだ事実の列挙なので標識にしない。
+// - 「成功させました」「予定どおり」「最後に」も完了報告に現れるので除く。
+const JA_HEDGE_RE = new RegExp(
+  [
+    "たら|れば|なら|(?<!現)時点|場合|とき|はず|見込み|つもり|でしょう|だろう|と思|かどうか|べき",
+    "(?:予定|想定)(?!どおり|通り)",
+    "か(?:を)?確認|か見|か試",
+    "させ(?!ました|てい|た(?!い))",
+    "してから|した後|(?<![最午])後に",
+    "してください|ですか|ますか|でしょうか",
+    "ように(?=する|して|お願い)",
+    "(?<!た)こと(?=[\\s*_\"'」』]*$)",
+    "こと(?=を確認して|を確認する|を確認します|が条件|が目標|が必須)",
+  ].join("|"),
+  "g",
+);
+// 述語より前の節にある条件。「しなければならない」は条件ではない。
+const JA_LEADING_CONDITION_RE = /れば(?!な[らり])|たら|なら(?![びな])|後は|次第/;
+const JA_PERFECTIVE_RE = /た(?![いらめ])|てい(?:ます|る)|済み/g;
+// 「以下を確認しました:」に続く「〜すること」は、確認した項目の列挙。
+const VERIFIED_LEAD_RE = /(?:確認|検証)(?:しました|した|済み)[^:：]{0,10}[:：]/;
+const LIST_ITEM_RE = /^\s*(?:[-*+・•]|\d+[.)])/;
 
-// 英語の標識は述語の前に付くので「文頭から一致の終わりまで」で探す。一致の終わりまで含めるのは、
-// "build should succeed" のように標識が一致の内側に入る規則があるため。
-// when / once / after / before は "After the fix, all tests pass." が完了報告なので入れない。
-const EN_HEDGE_RE =
-  /\b(?:if|until|unless|should|will|would|must|need\s+to|needs\s+to|going\s+to|make\s+sure|ensure|so\s+that|to\s+make|to\s+get|expect|hopefully|please)\b/i;
+// 英語の標識は述語の前に付く。when / once / after / before は "After the fix, all tests pass." が
+// 完了報告なので入れない。
+const EN_CONDITION_RE = /\b(?:if|unless|whether|assuming|until)\b/i;
+const EN_FUTURE_RE = /(?:\b(?:should|will|would|must|needs?\s+to|going\s+to|expect|hopefully)|['’]ll)$/i;
+// "I can confirm that all tests pass." は完了報告なので除く。
+const EN_PURPOSE_RE =
+  /\b(?:make\s+sure|ensure|so\s+that|verify\s+that|(?<!\b(?:i|we|can)\s)confirm\s+that|check\s+that|check\s+whether|please)\b/i;
+const EN_QUESTION_HEAD_RE = /^[^\p{L}]*(?:do|does|did|is|are|was|were|will|has|have|can|could|should|would)\b/iu;
+const HEADING = "[^\\p{L}]*(?:goal|todo|acceptance criteria|criteria)";
+const HEADING_ONLY_RE = new RegExp(`^${HEADING}[^\\p{L}]*$`, "iu"); // "Goal: ..." の見出し側の節
+const HEADING_START_RE = new RegExp(`^${HEADING}\\b(?!\\s+(?:met|achieved|reached)\\b)`, "iu");
 
-interface SentenceHedge {
+// 述語より前を見る幅。一致ごとに節の頭まで戻ると、一致が並ぶ長い節で 2 乗の時間が掛かる（R16）。
+const EN_LOOKBACK = 200;
+
+interface HedgeClause {
   start: number;
   end: number;
-  isQuestion: boolean;
+  /** 文の本文の終わり（区切り文字を含まない）。 */
+  sentenceEnd: number;
+  /** 節の全体が問いか見出しに掛かっていて、どの一致も完了報告ではない。 */
+  isHedged: boolean;
+  /** 同じ文の、これより前の節に日本語の条件がある。 */
+  afterCondition: boolean;
   /** 最後の日本語標識の開始位置（無ければ -1）。 */
   lastJa: number;
-  /** 最初の英語標識の終了位置（無ければ Infinity）。 */
-  firstEnEnd: number;
+  /** 最後の過去・完了の語尾の位置（無ければ -1）。 */
+  lastPerfective: number;
+  /** 最初の英語の条件標識の開始位置（無ければ Infinity）。 */
+  firstEnCondition: number;
 }
 
-/**
- * 文ごとに標識の位置を 1 回だけ求める。一致のたびに文を走査すると、一致が並ぶ長い 1 文で
- * 2 乗の時間が掛かるため（R16）。
- */
-function analyzeHedges(text: string): SentenceHedge[] {
-  return splitSentences(text).map((s) => {
-    let lastJa = -1;
-    for (const m of s.text.matchAll(JA_HEDGE_RE)) lastJa = s.start + m.index;
-    const en = EN_HEDGE_RE.exec(s.text);
-    return {
-      start: s.start,
-      end: s.end,
-      isQuestion: s.isQuestion,
-      lastJa,
-      firstEnEnd: en ? s.start + en.index + en[0].length : Infinity,
-    };
-  });
+function lastIndexOfMatch(text: string, pattern: RegExp, accept: (marker: string) => boolean = () => true): number {
+  let last = -1;
+  for (const m of text.matchAll(pattern)) if (accept(m[0])) last = m.index;
+  return last;
 }
 
-function findFirstValidMatch(text: string, rule: Rule, hedges: () => SentenceHedge[]): RegExpExecArray | undefined {
+/** 節ごとに標識の位置を 1 回だけ求める。一致のたびに節を走査しないため（R16）。 */
+function analyzeHedges(text: string): HedgeClause[] {
+  const result: HedgeClause[] = [];
+  let underVerifiedLead = false;
+  for (const sentence of splitSentences(text)) {
+    const clauses = splitPredicateClauses(sentence);
+    const isContinuation = LIST_ITEM_RE.test(sentence.text) || sentence.text.trim() === "";
+    underVerifiedLead = VERIFIED_LEAD_RE.test(sentence.text) || (isContinuation && underVerifiedLead);
+
+    const lastClause = clauses.findLastIndex((c) => c.text.trim() !== "");
+    let afterCondition = false;
+    clauses.forEach((c, i) => {
+      const at = (index: number, missing: number) => (index === -1 ? missing : c.start + index);
+      // 「全件パスしました、マージしますか？」の問いは、前の節の完了報告には掛からない。
+      const isAsked = sentence.isQuestion && (i === lastClause || EN_QUESTION_HEAD_RE.test(c.text) || /か\s*$/.test(c.text));
+      const isUnderHeading = HEADING_START_RE.test(c.text) || (i > 0 && HEADING_ONLY_RE.test(clauses[i - 1]!.text));
+      result.push({
+        start: c.start,
+        end: c.end,
+        sentenceEnd: sentence.start + sentence.text.length,
+        isHedged: isAsked || isUnderHeading,
+        afterCondition,
+        lastJa: at(lastIndexOfMatch(c.text, JA_HEDGE_RE, (marker) => !(underVerifiedLead && marker === "こと")), -1),
+        lastPerfective: at(lastIndexOfMatch(c.text, JA_PERFECTIVE_RE), -1),
+        firstEnCondition: at(c.text.search(EN_CONDITION_RE), Infinity),
+      });
+      afterCondition ||= JA_LEADING_CONDITION_RE.test(c.text);
+    });
+  }
+  return result;
+}
+
+/** pos を含む節の添字。節はテキスト全体を隙間なく覆う。 */
+function clauseIndexAt(clauses: HedgeClause[], pos: number): number {
+  let low = 0;
+  let high = clauses.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (clauses[mid]!.end <= pos) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+/** 一致の末尾にある述語の開始位置。英語は最後の 1 語、日本語は最後の 1 文字（「通った」+「ら」を拾うため）。 */
+function predicateStart(match: RegExpExecArray): number {
+  const end = match.index + match[0].length;
+  const word = /[A-Za-z0-9]{1,20}$/.exec(match[0].slice(-20));
+  return end - (word ? word[0].length : 1);
+}
+
+function hasEnglishHedgeBefore(text: string, clause: HedgeClause, start: number, matchEnd: number): boolean {
+  if (clause.firstEnCondition < start) return true;
+  const before = text.slice(Math.max(clause.start, start - EN_LOOKBACK), start);
+  // 読点より前の標識は、別の節に掛かっている（"to make sure nothing regressed, all tests passed"）。
+  const phrase = before.slice(before.lastIndexOf(",") + 1);
+  if (EN_PURPOSE_RE.test(phrase)) return true;
+
+  if (/(?:pass|succeed)ed$/i.test(text.slice(start, matchEnd))) return false; // 過去形には未来・義務の標識は掛からない
+  const words = phrase.split(/\s+/).filter((w) => w.length > 0);
+  // 標識と述語の間は 3 語まで（"should have all tests pass"）。
+  return [0, 1, 2, 3].some((between) => EN_FUTURE_RE.test(words.slice(0, Math.max(0, words.length - between)).join(" ")));
+}
+
+function isHedged(text: string, match: RegExpExecArray, clauses: HedgeClause[]): boolean {
+  const start = predicateStart(match);
+  const matchEnd = match.index + match[0].length;
+  const clause = clauses[clauseIndexAt(clauses, matchEnd - 1)]!;
+  if (clause.isHedged || clause.lastJa >= start) return true;
+  // 「この修正を入れれば、テストは全て通ります」。過去形なら「実行したら、通りました」という報告。
+  const subjectClause = clauses[clauseIndexAt(clauses, match.index)]!;
+  if (subjectClause.afterCondition && clause.lastPerfective < start) return true;
+  return hasEnglishHedgeBefore(text, clause, start, matchEnd);
+}
+
+/** match と同じ位置から始まり end より前で終わる、同じ規則の一致。 */
+function rematchBefore(text: string, rule: Rule, match: RegExpExecArray, end: number): RegExpExecArray | undefined {
+  const shorter = rule.pattern.exec(text.slice(match.index, end));
+  if (!shorter || shorter.index !== 0) return undefined;
+  shorter.index = match.index;
+  return shorter;
+}
+
+function findFirstValidMatch(text: string, rule: Rule, hedges: () => HedgeClause[]): RegExpExecArray | undefined {
   const flags = rule.pattern.flags.includes("g") ? rule.pattern.flags : rule.pattern.flags + "g";
   const global = new RegExp(rule.pattern.source, flags);
-  let sentenceIdx = 0;
   let m: RegExpExecArray | null;
   while ((m = global.exec(text)) !== null) {
     if (rule.skipNegationGuard) return m;
@@ -176,17 +283,15 @@ function findFirstValidMatch(text: string, rule: Rule, hedges: () => SentenceHed
     if (NEGATION_RE.test(window)) continue;
     if (!HEDGE_GUARDED_KINDS.has(rule.kind)) return m;
 
-    const sentences = hedges();
-    while (sentences[sentenceIdx]!.end <= idx) sentenceIdx += 1;
-    // 規則の `.{0,n}` や `\s+` は文の区切りをまたいで一致しうるので、掛かる文をすべて見る。
-    let hedged = false;
-    for (let i = sentenceIdx; i < sentences.length && sentences[i]!.start < matchEnd; i += 1) {
-      const s = sentences[i]!;
-      if (s.isQuestion || s.lastJa >= idx || s.firstEnEnd <= matchEnd) hedged = true;
-    }
-    if (!hedged) return m;
+    // 規則の `.{0,n}` は、文や節をまたいで後ろの述語まで伸びる。文の中に切り詰め、それでも標識が
+    // 掛かるなら手前の述語で当て直す（「ビルドは成功しました、デプロイも成功する予定です」）。
+    const clauses = hedges();
+    const { sentenceEnd } = clauses[clauseIndexAt(clauses, idx)]!;
+    let candidate: RegExpExecArray | undefined = matchEnd > sentenceEnd ? rematchBefore(text, rule, m, sentenceEnd) : m;
+    while (candidate && isHedged(text, candidate, clauses)) candidate = rematchBefore(text, rule, candidate, predicateStart(candidate));
+    if (candidate) return candidate;
     // 文をまたいだ一致を捨てるときは次の文の頭から探し直す（後ろの文の完了報告を巻き添えにしない）。
-    global.lastIndex = Math.min(matchEnd, sentences[sentenceIdx]!.end);
+    global.lastIndex = Math.min(matchEnd, Math.max(sentenceEnd, idx + 1));
   }
   return undefined;
 }
@@ -207,7 +312,7 @@ export class RuleBasedClaimExtractor implements ClaimExtractor {
       if (reportEvent.type !== "report" || !reportEvent.redacted_input) continue;
       const text = reportEvent.redacted_input;
       const clauses = splitClauses(text);
-      let cachedHedges: SentenceHedge[] | undefined;
+      let cachedHedges: HedgeClause[] | undefined;
       const hedges = () => (cachedHedges ??= analyzeHedges(text));
 
       for (const rule of RULES) {

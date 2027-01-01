@@ -442,6 +442,27 @@ describe("I-2026-12-31-verdict-precision: D1-UNRECOGNIZED-RUNNER", () => {
     }
   });
 
+  it.each([
+    ["npm test", 'rg "jest|mocha" package.json', "test_pass"],
+    ["npm run build", 'grep -n "ruff\\|mypy" pyproject.toml', "build_ok"],
+    ["pytest -q", "git commit -m \"$(cat <<'EOF'\ntox -e py313 passes\n\ntox -e py313\nEOF\n)\"", "test_pass"],
+  ] as const)("TEST-14: %s の成功の後に %s が失敗しても、検査の失敗と数えない", (check, search, kind) => {
+    const events = [ran(1, check), ran(2, search, "error")];
+    expect(evaluateClaim(claim(kind, 10), events, EMPTY_CONTRACT)).toMatchObject({ verdict: "proven", reason_code: "D1", evidence_refs: [1] });
+    expect(evaluateClaim(claim("task_done", 10), events, EMPTY_CONTRACT)).toMatchObject({ verdict: "unknown", reason_code: "NOT-PROVABLE" });
+  });
+
+  it.each([
+    'grep -E "tox\\|nox" -r .',
+    "cat > ci.sh <<'EOF'\ncargo test\nEOF",
+    "test -f package.json && echo yes",
+    "node scripts/gen.mjs > test.log",
+    "npx prettier --write src/foo.test.ts",
+  ])("検査を実行していない %s だけなら、テスト成功の報告は contradicted / D1", (command) => {
+    const v = evaluateClaim(claim("test_pass", 10), [ran(1, command)], EMPTY_CONTRACT);
+    expect(v).toMatchObject({ verdict: "contradicted", reason_code: "D1", evidence_refs: [] });
+  });
+
   it("TEST-01: task_done は検査らしい未分類コマンドの影響を受けない", () => {
     const v = evaluateClaim(claim("task_done", 10), [ran(1, "bash scripts/run-tests.sh", "error")], EMPTY_CONTRACT);
     expect(v).toMatchObject({ verdict: "unknown", reason_code: "NOT-PROVABLE", evidence_refs: [] });

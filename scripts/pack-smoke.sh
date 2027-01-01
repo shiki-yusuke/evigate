@@ -31,6 +31,9 @@ step "build" npm run build
 step "pack" npm pack --pack-destination "$pack_dir"
 
 cd "$app_dir" || exit 1
+# package.json が無いと、npm は上位のディレクトリにある package.json を install 先に選ぶ
+# （TMPDIR を clone の中に置くと、repo 自身を書き換える）。
+printf '{"name":"pack-smoke-app","private":true}\n' > package.json || exit 1
 step "install" npm install --no-audit --no-fund "$pack_dir"/evigate-*.tgz
 evigate="$app_dir/node_modules/.bin/evigate"
 step "version" "$evigate" --version

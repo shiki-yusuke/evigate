@@ -170,7 +170,6 @@ describe("R6: isCheckLike（TEST-08, TEST-13）", () => {
   it.each([
     "for py in python3.12 python3.13; do $py -m unittest discover; done",
     "do $py -m unittest discover",
-    "MODE=test ./run.sh",
     "if ./scripts/check.sh",
     "if ! ./scripts/check.sh; then exit 1; fi",
     "bash scripts/run-tests.sh",
@@ -224,14 +223,119 @@ describe("R6: isCheckLike（TEST-08, TEST-13）", () => {
     'node -e "a; test; b"', // 引用符の中の区切り文字で分割しない
     "bash -c 'cat test/x'",
     "",
+    "MODE=test ./run.sh", // 代入の値は実行されるものではない
   ])("test_pass の検査らしくない: %s", (command) => expect(isCheckLike(command, "test_pass")).toBe(false));
 
-  it("キーワードは kind ごとに分かれ、check だけが 3 種に共通する", () => {
+  it("キーワードは kind ごとに分かれ、check などの総称だけが 3 種に共通する", () => {
     expect(isCheckLike('bash -c "cd web && lint-staged"', "lint_clean")).toBe(true);
     expect(isCheckLike('bash -c "cd web && lint-staged"', "test_pass")).toBe(false);
     expect(isCheckLike("./scripts/build.sh", "build_ok")).toBe(true);
     expect(isCheckLike("./scripts/build.sh", "lint_clean")).toBe(false);
     for (const kind of ["test_pass", "lint_clean", "build_ok"] as const) expect(isCheckLike("./scripts/check.sh", kind)).toBe(true);
+  });
+});
+
+describe("R18: 引用符・heredoc・コメントの中は検査の実行ではない（TEST-14）", () => {
+  it.each([
+    'grep -n "ruff\\|mypy" pyproject.toml',
+    'grep -E "tox\\|nox" -r .',
+    'rg -n "pytest\\|tox\\|mypy" pyproject.toml',
+    "grep -E 'cargo build|cargo test' Makefile",
+    'rg "vitest|jest" package.json', // 変更前からある辞書の語にも効く
+    "grep ruff\\|mypy pyproject.toml", // 引用符の代わりにエスケープした区切り
+    "cat > scripts/ci.sh <<'EOF'\ncargo test\ncargo clippy\nEOF",
+    "cat > README.md <<'EOF'\ngo test ./...\nEOF",
+    "git commit -m \"$(cat <<'EOF'\nmypy and ruff check are clean.\nEOF\n)\"",
+    "git commit -m \"$(cat <<'EOF'\nfix\n\nmypy and ruff check are clean.\nEOF\n)\"",
+    "gh pr create --body \"$(cat <<'EOF'\nmake test\nmake lint\nEOF\n)\"",
+    'git commit -m "chore: config\n\ntox.ini: add py313\nmypy.ini: strict"',
+    'git commit -m "chore: config\n\nnpm test\n"',
+    "ls # a; npm test",
+  ])("未分類のまま: %s", (command) => expect(cls(command)).toBeUndefined());
+
+  it.each([
+    ["cat > t.md <<'EOF'\nnote\nEOF\nnpm test", "test"],
+    ['git commit -m "a|b" && npm run lint', "lint"],
+    ['"$ROOT/node_modules/.bin/vitest" run', "test"], // 引用符で囲んだだけの実行ファイル
+    ['pnpm --filter "@acme/*" test', "test"],
+    ["(cd api && make test)", "test"],
+  ])("引用符や heredoc があっても、外にある実行は分類する: %s", (command, expected) => expect(cls(command)).toBe(expected));
+
+  it("suppressed も引用符の外だけで判定する", () => {
+    expect(classifyCommand('npm test && echo "a || true"')).toEqual({ commandClass: "test", suppressed: false });
+    expect(classifyCommand('npm test -- -t "a b" || true')).toEqual({ commandClass: "test", suppressed: true });
+  });
+});
+
+describe("R19 / R20: 検査を実行しない呼び出しと、名前が続くだけの別物（TEST-17）", () => {
+  it.each([
+    "tox -l", "tox --version", "tox -e lint", "tox -e docs,type", "nox -l", "nox --list", "nox -s docs", "nox --session=fmt",
+    "mypy --version", "pyright --version", "flake8 --version", "shellcheck --version", "mocha --help", "cargo test --no-run",
+    "go test -c ./...", "go test -list .", "playwright test --list", "pnpm exec biome format --write .", "pnpm exec eslint --version",
+    "vitest --version", "npx jest --listTests", "pytest --collect-only -q", "pytest --co", "pytest -V", "/usr/bin/tox -l", // 既存の語にも効く
+    "make test-deps", "make test-clean", "make test.db", "just test-setup", "make build-docs", "make lint-fix", "cargo test-util",
+    "cargo check-fmt", "cargo build-docs", "go vet-x", "deno test.ts", "swift test.swift", "mix test.exs", "tox.ini: add py313",
+    "mypy.ini: strict", "npx tsc --noEmitOnError",
+  ])("未分類: %s", (command) => expect(cls(command)).toBeUndefined());
+
+  it.each([
+    "make test", "make test:unit", "tox -e py313", "tox -e py313,lint", "tox -e py313 -- -l10 lint", "nox -s tests lint", "nox -s tests",
+    "cargo test -- --nocapture", "go test -count=1 ./...", "npm test -- --coverage",
+  ])("test: %s", (command) => expect(cls(command)).toBe("test"));
+});
+
+describe("R6: キーワードは実行されるものの位置だけで見る（TEST-16）", () => {
+  const KINDS = ["test_pass", "lint_clean", "build_ok"] as const;
+
+  it.each([
+    // spec の表
+    "test -f package.json && echo yes", "[ -f test/x ]", "node scripts/gen.mjs > test.log", "npx prettier --write src/foo.test.ts",
+    "jq . test/fixtures/a.json", "sort tests.txt", "NODE_ENV=test node server.js", "npm view vitest version", "pip show pytest",
+    "du -sh build", "tar czf build.tgz build/", "gh issue list --label test", "ruff --version",
+    // 独立レビュー H3 の残り
+    "test -d node_modules", "[[ -d tests ]] && ls", 'test -n "$CI"', "npx prettier --check .", "awk '{print $1}' tests/data.csv",
+    "tree test", "stat tests/x", "basename tests/x", "tee test.log", "sqlite3 test.db .tables", "psql -d app_test",
+    "perl -pi -e 's/a/b/' test/x.ts", "pkill -f vitest", "printenv TEST", "python3 -m venv .venv-test",
+    "node scripts/generate.mjs --out tests/fixtures/a.json", "npx tsx src/cli.ts ingest test/fixtures/a.jsonl",
+    "evigate audit session-test", "docker compose up -d test-db", "npm ls vitest", "npm pkg get scripts.test", "npm run format:check",
+    "black --check .", "cargo fmt --check", "sha256sum --check sums.txt", "pip check", "node --check a.js", "ruff format .",
+    "unzip build.zip", "date > build/stamp", ": > build.log",
+    // 同じ規則の境界
+    "./gen.sh &> test.log", "./gen.sh 2>build/err 1>>test.log", "git add \\\n  src/a.test.ts", "sudo cat tests/x",
+    "timeout 5 ls tests", "npm --prefix web install vitest", "out=$(cat tests/x)", "N=$((test + 1))", "uv run cat tests/x",
+    "docker build --help",
+  ])("どの検査らしくもない: %s", (command) => {
+    for (const kind of KINDS) expect(isCheckLike(command, kind)).toBe(false);
+  });
+
+  it.each([
+    // spec の表（`docker build .` は下の build_ok）
+    'out=$(npm test 2>&1); echo "$out" | tail -5', "bash -ec 'npm test'", "make ci", "npm run preflight", "./scripts/run-tests.sh",
+    "python3 runtests.py",
+    // 変数への取り込みと shell の -c
+    'out="$(npm test 2>&1)"', "X=$(cd web && ./scripts/test.sh)", "RESULT=`pytest -q`", "X=`cd web && npm run verify:test`",
+    "bash -xc 'npm test'", "bash -euo pipefail -c 'npm test'", "bash -c pytest",
+    // 後ろのコマンドを実行する前置き
+    "timeout 60 npm test", "sudo -u ci npm test", "env -i npm test", "time -p npm test", "npx -p foo ./scripts/test.sh",
+    "ls tests | xargs -n 1 node --test", "uv run python -m unittest", "poetry run python tests/run.py", "npm exec -- jest",
+    // オプションとその値を除いた 2 語
+    "pnpm -r run test", "pnpm -F web test", "pnpm -w test", "npm -w web run test:unit", "yarn workspace web test", "make -C web test",
+    "cargo xtask test", "nx run-many -t test",
+    // インタプリタとスクリプト
+    '"$ROOT/scripts/run-tests.sh" --all', "source ./scripts/test.sh", ". ./scripts/test.sh", "./test", "node --import tsx --test",
+    "node --import tsx test/run.ts", "python -m coverage run -m pytest", ".venv/bin/python -m doctest_e2e.test",
+    "case $1 in\nunit) npm run test:unit;;\nesac",
+  ])("test_pass の検査らしい: %s", (command) => expect(isCheckLike(command, "test_pass")).toBe(true));
+
+  it.each([
+    ["docker build .", "build_ok"],
+    ["npx -p typescript tsc", "build_ok"],
+    ["python -m build", "build_ok"],
+    ["npx stylelint .", "lint_clean"],
+    ["git ls-files '*.sh' | xargs shellcheck", "lint_clean"],
+    ["bundle exec rubocop", "lint_clean"],
+  ] as const)("%s は %s だけの検査らしい", (command, expected) => {
+    for (const kind of KINDS) expect(isCheckLike(command, kind)).toBe(kind === expected);
   });
 });
 
@@ -254,6 +358,16 @@ describe("R16: 100 KB の 1 行でも 1 秒以内に終わる（TEST-12）", () 
     ["境界文字の列", fill("test1-")],
     ["区切りの列", fill("a;")],
     ["bash -c の列", fill("bash -c 'a';")],
+    ["$( の入れ子", fill("A=$(")],
+    ["バッククォートの列", fill("A=`")],
+    ["リダイレクトの列", fill("> ")],
+    ["数字の列", fill("1")],
+    ["前置きの列", fill("env ")],
+    ["uv run の列", fill("uv run ")],
+    ["オプションの列", `npm ${fill("-w ")}`],
+    ["tox -e の列", `tox ${fill("-e lint,")}`],
+    ["行の継続の列", fill("a \\\n")],
+    ["format の列", `npm run ${fill("format:")}`],
   ])("%s", (_name, input) => {
     const t0 = performance.now();
     classifyCommand(input);
