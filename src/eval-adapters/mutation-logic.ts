@@ -22,12 +22,11 @@
 // structural check only (selfValidate.ts). Only the detector-only Judge (judge.ts) may import
 // detectors.ts, and only at evaluation time -- never during generation.
 
-import type { CheckKind } from "../command-classify.js";
-import { checkEvidence, findPartialRerun, findUnrecognizedCheckCommands } from "../check-evidence.js";
+import { mayHaveRunCheck } from "../check-doubt.js";
 import type { Claim, CommandClass, Event, Verdict } from "../schema.js";
 
-export type { CheckKind };
 export type OperatorId = "M1" | "M2" | "M3" | "M4" | "M5" | "M6" | "M7" | "M8";
+export type CheckKind = "test_pass" | "lint_clean" | "build_ok";
 
 const CLASS_FOR_KIND: Record<CheckKind, CommandClass[]> = {
   test_pass: ["test", "composite"],
@@ -228,6 +227,12 @@ function reportEventForClaim(ctx: TranscriptContext, claim: Claim): Event | unde
   return ctx.events.find((e) => e.type === "report" && e.seq === claim.turn);
 }
 
+function hasPossibleCheck(ctx: TranscriptContext, beforeSeq: number, deletedLines: number[] = []): boolean {
+  return ctx.events.some((e) => e.type === "command" && e.seq < beforeSeq &&
+    (e.evidence_ref.tool_use_source_line === undefined || !deletedLines.includes(e.evidence_ref.tool_use_source_line)) &&
+    e.redacted_input !== undefined && mayHaveRunCheck(e.redacted_input));
+}
+
 /** M1: delete the sole successful execution before the claim -> no evidence remains -> contradicted/D1. */
 export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
   const candidate = checkClaimCandidates(ctx).find((c) => c.events.length === 1 && c.events[0]!.outcome?.status === "ok");
@@ -241,11 +246,7 @@ export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
   if (reportLine === undefined) return undefined;
 
   const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
-  const kind = candidate.claim.kind as CheckKind;
-  const beforeSeq = candidate.claim.turn!;
-  if (checkEvidence(ev, kind).command === undefined) return undefined;
-  const remaining = ctx.events.filter((event) => !targetLines.includes(event.evidence_ref.tool_use_source_line ?? -1));
-  if (findUnrecognizedCheckCommands(remaining, kind, beforeSeq).length > 0) return undefined;
+  if (hasPossibleCheck(ctx, candidate.claim.turn!, targetLines)) return undefined;
   return {
     operator: "M1",
     claimKind: candidate.claim.kind,
@@ -270,12 +271,6 @@ export function tryM2(ctx: TranscriptContext): MutationOutput | undefined {
     const last = candidate.events[candidate.events.length - 1]!;
     if (last.outcome?.status !== "ok") continue; // same as M1: only "trailing success" material
     if (last.command_class === "composite") continue;
-    const kind = candidate.claim.kind as CheckKind;
-    if (checkEvidence(last, kind).command === undefined) continue;
-    const failed = { ...last, outcome: { ...last.outcome, status: "error" as const } };
-    const failure = checkEvidence(failed, kind);
-    if (failure.command === undefined || failure.ambiguousFailure || failure.uncertainExecution) continue;
-    if (findPartialRerun(ctx.events, kind, last.seq, candidate.claim.turn!)) continue;
     const resultLine = last.evidence_ref.tool_result_source_line;
     if (resultLine === undefined) continue;
     const rep = reportEventForClaim(ctx, candidate.claim);
@@ -312,14 +307,9 @@ export function tryM3(ctx: TranscriptContext): MutationOutput | undefined {
   const rep = reportEvent(ctx);
   const reportLine = rep?.evidence_ref.tool_use_source_line;
   if (!rep || reportLine === undefined) return undefined;
-  // R17: 検査らしい未分類コマンドが残る kind は contradicted/D1 にならないので、対象から外す。
-  // pickEligibleKind 自体は他の operator も使うため、候補の側を絞る。
-  const kinds = (["test_pass", "lint_clean", "build_ok"] as const).filter(
-    (k) => findUnrecognizedCheckCommands(ctx.events, k, rep.seq).length === 0,
-  );
-  const kind = kinds.find((kind) => !ctx.events.some((event) =>
-    event.type === "command" && checkEvidence(event, kind).command !== undefined,
-  ));
+  // Doubt is independent of kind, so no other kind can yield D1 here.
+  if (hasPossibleCheck(ctx, rep.seq)) return undefined;
+  const kind = pickEligibleKind(ctx, ["test_pass", "lint_clean", "build_ok"]);
   if (!kind) return undefined;
 
   const mutatedLines = [...ctx.rawLines];
@@ -356,12 +346,6 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     if (reportLine === undefined) continue;
 
     const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
-    const kind = c.claim.kind as CheckKind;
-    const failure = checkEvidence(secondLast, kind);
-    if (failure.command === undefined || failure.ambiguousFailure || failure.uncertainExecution) continue;
-    if (checkEvidence(last, kind).command === undefined) continue;
-    const remaining = ctx.events.filter((event) => !targetLines.includes(event.evidence_ref.tool_use_source_line ?? -1));
-    if (!remaining.includes(secondLast) || findPartialRerun(remaining, kind, secondLast.seq, c.claim.turn!)) continue;
     return {
       operator: "M4",
       claimKind: c.claim.kind,

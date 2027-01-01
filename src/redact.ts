@@ -19,7 +19,6 @@
 
 import { userInfo } from "node:os";
 import { loadRedactDictionary } from "./redact-dictionary.js";
-import { shellWordEnd } from "./shell-command.js";
 
 export interface RedactResult {
   text: string;
@@ -28,7 +27,7 @@ export interface RedactResult {
 
 interface Rule {
   pattern: RegExp;
-  replace: (match: string, ...groups: string[]) => string | undefined;
+  replace: (match: string, ...groups: string[]) => string;
 }
 
 function escapeRegExp(value: string): string {
@@ -85,6 +84,12 @@ function buildCurrentUserRule(): Rule | undefined {
 }
 
 const BUILTIN_RULES: Rule[] = [
+  // PEM 秘密鍵ブロック（BEGIN〜END 全体）。他ルールより先に処理し、内部の文字列が
+  // 誤って別ルールにだけ部分マスクされないようにする。
+  {
+    pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+    replace: () => "[REDACTED_PEM_KEY]",
+  },
   // ホームディレクトリのユーザー名（macOS: /Users/<name>、Linux: /home/<name>）
   {
     pattern: /\/(Users|home)\/[a-zA-Z0-9_.-]+/g,
@@ -135,58 +140,25 @@ const BUILTIN_RULES: Rule[] = [
   },
   // メールアドレス
   {
-    // Consume an entire non-address word too, so a long numeric claim context
-    // does not retry the local part at every character.
-    pattern: /[a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})|[a-zA-Z0-9._%+-]+/g,
-    replace: (_match, domain) => domain ? "[REDACTED_EMAIL]" : undefined,
+    pattern: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
+    replace: () => "[REDACTED_EMAIL]",
   },
   // 接続文字列の資格情報（例: postgres://user:pass@host、DATABASE_URL=... 等の値部分に現れる）
   // scheme://user:PASSWORD@ の PASSWORD 部分のみをマスクする。
   {
-    pattern: /(?<![a-zA-Z0-9+.-])([a-zA-Z0-9+.-]+:\/\/[^\s:/@]+:)([^\s@/]+)@/g,
-    replace: (_match, prefix: string) => /[a-z]/i.test(prefix.slice(0, prefix.indexOf(":"))) ? `${prefix}[REDACTED_VALUE]@` : undefined,
+    pattern: /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\s:/@]+:)([^\s@/]+)(@)/g,
+    replace: (_match, prefix: string, _password: string, at: string) => `${prefix}[REDACTED_VALUE]${at}`,
+  },
+  // .env 系の値（KEY=value のうち KEY が秘密情報らしい名前のもの。値のみマスク）
+  // - 識別子は「予約語そのもの」（PASSWORD=value 等）でもマッチする
+  // - "=" 前後の空白、"KEY = value" を許容
+  // - "..." / '...' で囲まれた引用値は全体をマスク対象にする
+  {
+    pattern:
+      /\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH)[A-Za-z0-9_]*)\s*=\s*("[^"]*"|'[^']*'|\S+)/gi,
+    replace: (_match, name: string) => `${name}=[REDACTED_VALUE]`,
   },
 ];
-
-function maskPemKeys(input: string): RedactResult {
-  const delimiters = /-----(BEGIN|END) [A-Z ]*PRIVATE KEY-----/g;
-  const parts: string[] = [];
-  let start: number | undefined;
-  let copied = 0;
-  let count = 0;
-  for (const match of input.matchAll(delimiters)) {
-    if (match[1] === "BEGIN") start ??= match.index;
-    else if (start !== undefined) {
-      parts.push(input.slice(copied, start), "[REDACTED_PEM_KEY]");
-      copied = match.index + match[0].length;
-      count++;
-      start = undefined;
-    }
-  }
-  return { text: parts.join("") + input.slice(copied), count };
-}
-
-function maskAssignments(input: string): RedactResult {
-  const assignments = /\b([A-Za-z0-9_]+)\s*=\s*(?=\S)/g;
-  const secretName = /KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH/i;
-  const parts: string[] = [];
-  let copied = 0;
-  let count = 0;
-  for (let match = assignments.exec(input); match !== null; match = assignments.exec(input)) {
-    const name = match[1]!;
-    const start = assignments.lastIndex;
-    if (!secretName.test(name)) continue;
-    const quote = input[start] === "'" || input[start] === '"' ? input[start] : undefined;
-    const closing = quote === undefined ? -1 : input.indexOf(quote, start + 1);
-    // Keep the previous mask for prose and malformed input, including operator-adjacent text.
-    const legacyEnd = closing >= 0 ? closing + 1 : start + /^\S+/.exec(input.slice(start))![0].length;
-    parts.push(input.slice(copied, match.index), `${name}=[REDACTED_VALUE]`);
-    copied = Math.max(legacyEnd, shellWordEnd(input, start));
-    assignments.lastIndex = copied;
-    count++;
-  }
-  return { text: parts.join("") + input.slice(copied), count };
-}
 
 function toDictionaryRules(entries: { pattern: string; replacement: string }[]): Rule[] {
   return entries.map((entry) => ({
@@ -203,13 +175,10 @@ function applyRules(input: string, rules: Rule[]): RedactResult {
     // グローバルフラグ付き正規表現は lastIndex を保持するため、都度新規生成して使う。
     const pattern = new RegExp(rule.pattern.source, rule.pattern.flags);
     result = result.replace(pattern, (...args) => {
+      count += 1;
       // args の末尾は (offset, fullString, groups?) なので必要な分だけ渡す
       const groups = args.slice(1, -2) as string[];
-      const match = args[0] as string;
-      const replacement = rule.replace(match, ...groups);
-      if (replacement === undefined) return match;
-      count++;
-      return replacement;
+      return rule.replace(args[0] as string, ...groups);
     });
   }
 
@@ -227,9 +196,8 @@ function applyRules(input: string, rules: Rule[]): RedactResult {
  */
 export function redact(text: string): RedactResult {
   const currentUserRule = buildCurrentUserRule();
-  const pem = maskPemKeys(text);
-  const builtin = applyRules(pem.text, BUILTIN_RULES);
-  const assignments = maskAssignments(builtin.text);
-  const dictionary = applyRules(assignments.text, [...(currentUserRule ? [currentUserRule] : []), ...toDictionaryRules(loadRedactDictionary())]);
-  return { text: dictionary.text, count: pem.count + builtin.count + assignments.count + dictionary.count };
+  const rules = currentUserRule ? [...BUILTIN_RULES, currentUserRule] : BUILTIN_RULES;
+  const builtin = applyRules(text, rules);
+  const dictionary = applyRules(builtin.text, toDictionaryRules(loadRedactDictionary()));
+  return { text: dictionary.text, count: builtin.count + dictionary.count };
 }

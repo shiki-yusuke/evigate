@@ -2,16 +2,12 @@
 
 ## Unreleased
 
-- Use strict command classification for check results. Require a definite execution and success before returning `proven`, and attribute errors only when the command outcome identifies the failed check.
-- Use coarse matching, delegated command text, and redaction markers to detect possible checks and reruns. A failure is resolved by the same normalized command or a successful named aggregate in the same working directory.
-- Use the classified segments of `&&` and `;` chains as evidence for their respective checks. Apply `|| true` suppression to the affected segments. Named aggregates such as `preflight` still cover tests, lint, and build.
 - Require Node.js 22.14.0 or later. Node.js 18 and 20 have reached end of life.
 - Run dependency installation, type checking, and tests in CI on Node.js 22, 24, and 26, with fail-fast disabled.
 - Upgrade `better-sqlite3` to `^13.2.0` for Node.js 26 support.
-- Recognize more test, lint, and build runners (Python, Go, Rust, JVM, Ruby, .NET, and more pnpm/yarn forms), and look past leading `NAME=value`, `env`, `time`, `command`, and `npx --yes`. Classification happens at ingest time: existing databases keep the old classification until you ingest the transcripts again.
-- Stop classifying text inside quotes and heredocs (search patterns, commit messages, generated files) as a check run, and stop classifying invocations that do not run the check, such as `--version`, `--help`, `--list`, and `cargo test --no-run`.
-- Evaluate conditional, future, instructional, and question markers in the clause where they appear. Preserve separate clauses that report completed tests, lint, or builds.
-- Mask full shell assignment values, including quoted words, substitutions, and heredocs.
-- Suppress D1 and D2 mutations when an ambiguous failure or a possible check or rerun would invalidate the expected verdict.
-- Include the runtime `fixtures/*.json` files in the npm package, and add `scripts/pack-smoke.sh` to verify the packed tarball.
-- Known limitation, unchanged by this release: a check whose exit code is hidden by a pipe (`pytest -q | tail -3`) still counts as a successful run, because the transcript records the pipeline's exit code. With more runners recognized, more `proven` verdicts now rest on such runs. Treat `proven` as "a matching check ran and did not report an error", and see the README.
+- Recognize more test, lint, and build runners and look past leading assignments, plain `env`, `time`, `command`, and `npx --yes` or `npx -y`. Re-ingest existing transcripts to apply the new command classification to an existing database.
+- Return `unknown / D1-UNRECOGNIZED-RUNNER` when evidence for a check is missing and an earlier command may have run a check. Show the possible commands in `evidence_refs`. M1 and M3 omit mutations when such a command would remain before the claim.
+- Limit reconstructable mixed composites to the kinds they contain. Named aggregates such as `preflight` still cover all three kinds. Mixed errors with possible unclassified checks also cover all three kinds.
+- Filter specific conditional, future, instructional, and question forms and goal headings in the rule-based extractor. Preserve matches when a later clause reports a completed check.
+- Include the runtime classification and redaction dictionaries in the npm package and verify the tarball with `scripts/pack-smoke.sh`.
+- The classifier can count runner names in quoted text or heredocs and options such as `--help` and `--collect-only`. A pipeline or later command can hide a check's exit status. A classified check can inherit an error from an earlier part of the command. The README lists these evidence limits and the known redaction gap for quoted assignments.

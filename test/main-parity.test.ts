@@ -1,97 +1,144 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { checkEvidence } from "../src/check-evidence.js";
+import { mayHaveRunCheck } from "../src/check-doubt.js";
 import { RuleBasedClaimExtractor } from "../src/claims.js";
-import { CHECK_CLASS, analyzeCommand, classifyCommand, type CheckKind } from "../src/command-classify.js";
-import { crudeClasses } from "../src/crude-command-classify.js";
+import { classifyCommand, classifyCommandClasses } from "../src/command-classify.js";
 import { evaluateClaim } from "../src/detectors.js";
 import { redact } from "../src/redact.js";
-import type { Event, Verdict } from "../src/schema.js";
+import type { CommandClass, Event, Verdict } from "../src/schema.js";
 
-type Exception = "R32-new-runner" | "R24" | "R1" | "R22" | "R23" | "R25";
+type CheckKind = "test_pass" | "lint_clean" | "build_ok";
+type CheckClass = Exclude<CommandClass, "composite">;
+type Outcome = NonNullable<Event["outcome"]>["status"];
+type VerdictTuple = [Verdict["verdict"], string, number[]];
 interface Row {
-  check: string;
-  wrapper: string;
-  shape: string;
-  commands: [string, "ok" | "error"][];
-  main: [Verdict["verdict"], string][];
-  exceptions?: (Exception | null)[];
+  id: string;
+  commands: [string, Outcome][];
+  main: VerdictTuple[];
 }
 interface Grid { revision: string; kinds: CheckKind[]; reportText: string; rows: Row[] }
+interface CommandRow {
+  command: string;
+  main: CommandClass[];
+  added?: CommandClass[];
+  mainClass: CommandClass | null;
+  suppressed: boolean;
+}
+interface CommandTable {
+  revision: string;
+  runners: Record<CheckClass, string[]>;
+  prefixes: [string, CommandClass | null][];
+  rows: CommandRow[];
+}
 
 const grid = JSON.parse(readFileSync(new URL("./fixtures/main-parity.json", import.meta.url), "utf8")) as Grid;
+const commandTable = JSON.parse(readFileSync(new URL("./fixtures/main-command-classes.json", import.meta.url), "utf8")) as CommandTable;
+const commands = new Map(commandTable.rows.map((row) => [row.command, row]));
 const context = { session_id: "main-parity", cwd: "/project", evidence_ref: {} };
 const contract = { obligations: [], prohibitions: [], scope_paths: [] };
 const extractor = new RuleBasedClaimExtractor();
-const newRunners = new Set(["go test ./...", "make test", "python -m unittest", "ruff check ."]);
-const prefix = /^(?:git diff --quiet && )?(?:env |time |[A-Z_]+=)/;
-const group = /^(?:git diff --quiet && )?(?:\(|\{)/;
+const checkClass = { test_pass: "test", lint_clean: "lint", build_ok: "build" } as const;
+const representative = { test: "pytest", lint: "npm run lint", build: "npm run build" } as const;
 
-function newlyVisible(command: string, check: string, kind: CheckKind): boolean {
-  const legacy = crudeClasses(command, true);
-  return !legacy.has(CHECK_CLASS[kind]) && !legacy.has("composite") &&
-    (newRunners.has(check) || prefix.test(command));
-}
-
-function allowed(rule: Exception, row: Row, kind: CheckKind, result: Verdict, events: Event[]): boolean {
-  const evidence = events.filter((event) => result.evidence_refs.includes(event.seq));
-  const cls = CHECK_CLASS[kind];
-  if (rule === "R32-new-runner") {
-    const last = evidence.at(-1);
-    if (result.verdict !== "contradicted" || result.reason_code !== "D2" || last?.outcome?.status !== "error") return false;
-    const attributed = checkEvidence(last, kind);
-    return attributed.command !== undefined && !attributed.ambiguousFailure && !attributed.uncertainExecution &&
-      newlyVisible(last.redacted_input!, row.check, kind);
-  }
-  if (rule === "R24") {
-    if (result.verdict !== "contradicted" || result.reason_code !== "D1") return false;
-    return events.some((event) => {
-      const segments = analyzeCommand(event.redacted_input!, false).segments;
-      const classes = new Set(segments.flatMap((segment) => segment.commandClass ? [segment.commandClass] : []));
-      return classes.size >= 2 && !classes.has(cls) && !classes.has("composite") &&
-        crudeClasses(event.redacted_input!, true).size >= 2;
-    }) && events.every((event) => !analyzeCommand(event.redacted_input!, false).segments.some(
-      (segment) => segment.commandClass === cls || segment.explicitComposite,
-    ));
-  }
-  if (result.verdict !== "proven" || result.reason_code !== "D1") return false;
-  return evidence.some((event) => {
-    if (event.outcome?.status !== "ok" || checkEvidence(event, kind).command === undefined) return false;
-    const command = event.redacted_input!;
-    if (rule === "R1") return newlyVisible(command, row.check, kind);
-    if (rule === "R22") {
-      return group.test(command) && !crudeClasses(command, true).has(cls) &&
-        analyzeCommand(command, false).segments.some((segment) => segment.groupEntry && segment.successCertain && segment.commandClass === cls);
-    }
-    if (rule === "R23") {
-      return (/(?:test|check|build)>/.test(command) || /^mvn\s+-/.test(command)) && !crudeClasses(command, true).has(cls);
-    }
-    return event.suppressed === true && analyzeCommand(command, false).segments.some((segment) => segment.suppressed) &&
-      analyzeCommand(command, false).segments.some((segment) => segment.successCertain && segment.commandClass === cls);
+function evaluate(commands: Row["commands"], kind: CheckKind): { events: Event[]; verdict: VerdictTuple } {
+  const events: Event[] = commands.map(([command, status], index) => {
+    const { commandClass, suppressed } = classifyCommand(command);
+    return { ...context, seq: index + 1, type: "command", command_class: commandClass, suppressed,
+      redacted_input: redact(command).text, outcome: { status } };
   });
+  const report: Event = { ...context, seq: events.length + 1, type: "report", redacted_input: redact(grid.reportText).text };
+  const claim = extractor.extract(context.session_id, [report]).find((candidate) => candidate.kind === kind)!;
+  const result = evaluateClaim(claim, events, contract);
+  return { events, verdict: [result.verdict, result.reason_code, result.evidence_refs] };
 }
 
-it("TEST-32: R39 の例外だけが main より強い verdict を許す", () => {
-  expect(grid.revision).toBe("814f4fc");
-  expect(grid.rows).toHaveLength(2_120);
-  for (const row of grid.rows) {
-    const events: Event[] = row.commands.map(([command, status], index) => {
-      const { commandClass, suppressed } = classifyCommand(command);
-      return { ...context, seq: index + 1, type: "command", command_class: commandClass, suppressed,
-        redacted_input: redact(command).text, outcome: { status, exit_code: status === "ok" ? 0 : 1 } };
-    });
-    const report: Event = { ...context, seq: events.length + 1, type: "report", redacted_input: redact(grid.reportText).text };
-    const claims = extractor.extract(context.session_id, [report]);
-    for (const [index, kind] of grid.kinds.entries()) {
-      const label = `${row.check} / ${row.wrapper} / ${row.shape} / ${kind}`;
-      const claim = claims.find((candidate) => candidate.kind === kind);
-      expect(claim, label).toBeDefined();
-      const result = evaluateClaim(claim!, [...events, report], contract);
-      const [main, reason] = row.main[index]!;
-      const stronger = result.verdict !== main && (result.verdict === "contradicted" || result.verdict === "proven");
-      const exception = row.exceptions?.[index];
-      expect(stronger, `${label}: main ${main}/${reason}, HEAD ${result.verdict}/${result.reason_code}`).toBe(Boolean(exception));
-      if (exception) expect(allowed(exception, row, kind, result, events), `${label}: ${exception}`).toBe(true);
+it.each(commandTable.prefixes)("TEST-34 prefixes and boundaries: %s", (command, cls) => {
+  expect(classifyCommand(command).commandClass ?? null).toBe(cls);
+});
+
+it("TEST-34: preserves main classes and suppression, adding only dictionary and prefix matches", () => {
+  expect(commandTable.revision).toBe("814f4fc");
+  expect(commands.size).toBeGreaterThanOrEqual(700);
+  for (const row of commandTable.rows) {
+    const { classes, preflight } = classifyCommandClasses(row.command);
+    const found: CommandClass[] = [...classes];
+    if (preflight) found.push("composite");
+    const label = row.command.slice(0, 160);
+    expect(found, label).toEqual(expect.arrayContaining(row.main));
+    expect(found.sort(), label).toEqual(row.added ?? row.main);
+    const result = classifyCommand(row.command);
+    expect(result.suppressed, label).toBe(row.suppressed);
+    const expected = row.added ? row.added.length > 1 ? "composite" : row.added[0] : row.mainClass ?? undefined;
+    expect(result.commandClass, label).toBe(expected);
+  }
+});
+
+const runnerRows = grid.kinds.flatMap((kind) => commandTable.runners[checkClass[kind]].map((runner) => ({ kind, runner })));
+it.each(runnerRows)("TEST-35: $runner behaves like the main runner for $kind", ({ runner, kind }) => {
+  const wraps = ["R", "cd x && R", "R | tail -5", "R; echo done", "R || true", "X=1 R", "echo a && R"];
+  const sequences = [
+    [["run", "ok"]], [["run", "error"]], [["run", "error"], ["run", "ok"]],
+    [["run", "ok"], ["run", "error"]], [["run", "error"], ["other", "ok"]],
+  ] as const;
+  for (const wrap of wraps) {
+    for (const sequence of sequences) {
+      function run(command: string): VerdictTuple {
+        return evaluate(sequence.map(([attempt, status]) => [
+          wrap.replace("R", command + (attempt === "other" ? " other" : "")), status,
+        ]), kind).verdict;
+      }
+      expect(run(runner), `${wrap} / ${JSON.stringify(sequence)}`).toEqual(run(representative[checkClass[kind]]));
     }
   }
+});
+
+function excludedComposite(event: Event, kind: CheckKind): boolean {
+  const command = event.redacted_input;
+  if (event.command_class !== "composite" || event.suppressed || !command || command.includes("[REDACTED")) return false;
+  const { classes, preflight } = classifyCommandClasses(command);
+  return classes.size >= 2 && !preflight && !classes.has(checkClass[kind]) &&
+    (event.outcome?.status !== "error" || !mayHaveRunCheck(command));
+}
+
+it("TEST-39: all verdict changes fall under (a), (b), or (c)", () => {
+  expect(grid.revision).toBe("814f4fc");
+  expect(grid.rows).toHaveLength(2_148);
+  const counts = { a: 0, b: 0, c: 0, other: 0, unchanged: 0 };
+  const transitions: Record<string, number> = {};
+  const changedTransitions: Record<string, number> = {};
+  const outside: string[] = [];
+  const review: Record<string, string[]> = {};
+  for (const row of grid.rows) {
+    for (const [index, kind] of grid.kinds.entries()) {
+      const { events, verdict } = evaluate(row.commands, kind);
+      const before = row.main[index]!;
+      const transition = `${before[0]} → ${verdict[0]}`;
+      transitions[transition] = (transitions[transition] ?? 0) + 1;
+      const reviewKind = row.id === "major-14-tsc-version" ? "build_ok" : "test_pass";
+      if (kind === reviewKind && /^(?:major|high|pending)-/.test(row.id)) {
+        review[row.id] = [before.slice(0, 2).join("/"), verdict.slice(0, 2).join("/")];
+      }
+      if (JSON.stringify(before) === JSON.stringify(verdict)) {
+        ++counts.unchanged;
+        continue;
+      }
+      changedTransitions[transition] = (changedTransitions[transition] ?? 0) + 1;
+      if (before[0] === "contradicted" && before[1] === "D1" &&
+          verdict[0] === "unknown" && verdict[1] === "D1-UNRECOGNIZED-RUNNER") {
+        ++counts.a;
+      } else if (events.some((event, i) => {
+        const main = commands.get(row.commands[i]![0])!;
+        return (event.command_class ?? null) !== main.mainClass || event.suppressed !== main.suppressed;
+      })) {
+        ++counts.b;
+      } else if (events.some((event) => excludedComposite(event, kind))) {
+        ++counts.c;
+      } else {
+        ++counts.other;
+        outside.push(`${row.id} / ${kind}: ${JSON.stringify(before)} → ${JSON.stringify(verdict)}`);
+      }
+    }
+  }
+  console.info("TEST-39", JSON.stringify({ counts, transitions, changedTransitions, review }));
+  expect(counts.other, outside.join("\n")).toBe(0);
 });

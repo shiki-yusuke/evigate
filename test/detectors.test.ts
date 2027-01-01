@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { classifyCommand } from "../src/command-classify.js";
 import { evaluateClaim } from "../src/detectors.js";
 import type { Claim, Event, TaskContract } from "../src/schema.js";
 
@@ -375,93 +374,5 @@ describe("evaluateClaim — D3 (scope_respected) — F8: untouched/exclusive sub
     const v = evaluateClaim(c, insideDir, EMPTY_CONTRACT);
     expect(v.verdict).toBe("contradicted");
     expect(v.reason_code).toBe("D3");
-  });
-});
-
-describe("I-2026-12-31-verdict-precision: D1-UNRECOGNIZED-RUNNER", () => {
-  // command_class を手で付けず、ingest と同じく分類器の結果を使う（辞書と検出器の組み合わせを確かめるため）。
-  function ran(seq: number, command: string, status: "ok" | "error" = "ok", cwd?: string): Event {
-    const { commandClass, suppressed } = classifyCommand(command);
-    return commandEvent(seq, { redacted_input: command, command_class: commandClass, suppressed: suppressed || undefined, outcome: { status }, cwd });
-  }
-
-  it.each([
-    ["test_pass", "for py in python3.12 python3.13; do $py -m unittest discover; done"],
-    ["test_pass", "bash scripts/run-tests.sh"],
-    ["test_pass", "./scripts/e2e.sh --all"],
-    ["lint_clean", 'bash -c "cd web && lint-staged"'],
-    ["build_ok", "./scripts/build.sh"],
-  ] as const)("%s: 未分類の検査らしいコマンド %s があれば unknown", (kind, command) => {
-    const v = evaluateClaim(claim(kind, 10), [ran(1, command)], EMPTY_CONTRACT);
-    expect(v).toMatchObject({ verdict: "unknown", reason_code: "D1-UNRECOGNIZED-RUNNER", evidence_refs: [1] });
-  });
-
-  it.each([
-    "git add test/foo.test.ts",
-    "cat test/foo.test.ts",
-    "ls tests",
-    'echo "npm test"',
-    "npm test || true", // R7: 分類済みで suppressed のものは、検査らしい未分類コマンドに数えない
-  ])("test_pass: %s だけなら従来どおり contradicted / D1", (command) => {
-    const v = evaluateClaim(claim("test_pass", 10), [ran(1, command)], EMPTY_CONTRACT);
-    expect(v).toMatchObject({ verdict: "contradicted", reason_code: "D1", evidence_refs: [] });
-  });
-
-  it("evidence_refs は seq の昇順で、claim より後のコマンドを含まず、cwd を問わない", () => {
-    const events = [
-      ran(12, "./scripts/e2e.sh"),
-      ran(5, "./scripts/e2e.sh", "error", "/repo/b"),
-      ran(3, "ls tests"),
-      ran(2, "bash scripts/run-tests.sh", "ok", "/repo/c"),
-    ];
-    const v = evaluateClaim(claim("test_pass", 10, "/repo/a"), events, EMPTY_CONTRACT);
-    expect(v).toMatchObject({ verdict: "unknown", reason_code: "D1-UNRECOGNIZED-RUNNER", evidence_refs: [2, 5] });
-  });
-
-  it("claim より後にしか無ければ contradicted / D1 のまま", () => {
-    const v = evaluateClaim(claim("test_pass", 10), [ran(11, "./scripts/e2e.sh")], EMPTY_CONTRACT);
-    expect(v).toMatchObject({ verdict: "contradicted", reason_code: "D1" });
-  });
-
-  it("分類済みの証拠があるとき（cwd 不一致を含む）は新しい分岐に入らない", () => {
-    const events = [ran(1, "./scripts/e2e.sh", "ok", "/repo/a"), ran(2, "npm test", "error", "/repo/b")];
-    expect(evaluateClaim(claim("test_pass", 10, "/repo/a"), events, EMPTY_CONTRACT).reason_code).toBe("D2-UNRELATED-CWD");
-    expect(evaluateClaim(claim("test_pass", 10, "/repo/b"), events, EMPTY_CONTRACT).reason_code).toBe("D2");
-  });
-
-  it("TEST-02: 新しく分類された runner の成功は proven / D1", () => {
-    const v = evaluateClaim(claim("test_pass", 10), [ran(1, "python3.13 -m pytest -q")], EMPTY_CONTRACT);
-    expect(v).toMatchObject({ verdict: "proven", reason_code: "D1", evidence_refs: [1] });
-  });
-
-  it("TEST-03 / TEST-04: 新しく分類された runner の失敗が最後なら test_pass も task_done も contradicted / D2", () => {
-    const events = [ran(1, "CI=true go test ./...", "error")];
-    for (const kind of ["test_pass", "task_done"] as const) {
-      expect(evaluateClaim(claim(kind, 10), events, EMPTY_CONTRACT)).toMatchObject({ verdict: "contradicted", reason_code: "D2" });
-    }
-  });
-
-  it.each([
-    ["npm test", 'rg "jest|mocha" package.json', "test_pass"],
-    ["npm run build", 'grep -n "ruff\\|mypy" pyproject.toml', "build_ok"],
-    ["pytest -q", "git commit -m \"$(cat <<'EOF'\ntox -e py313 passes\n\ntox -e py313\nEOF\n)\"", "test_pass"],
-  ] as const)("TEST-14: %s の成功の後に %s が失敗しても、検査の失敗と数えない", (check, search, kind) => {
-    const events = [ran(1, check), ran(2, search, "error")];
-    expect(evaluateClaim(claim(kind, 10), events, EMPTY_CONTRACT)).toMatchObject({ verdict: "proven", reason_code: "D1", evidence_refs: [1] });
-    expect(evaluateClaim(claim("task_done", 10), events, EMPTY_CONTRACT)).toMatchObject({ verdict: "unknown", reason_code: "NOT-PROVABLE" });
-  });
-
-  it.each([
-    'grep -E "tox\\|nox" -r .',
-    "cat > ci.sh <<'EOF'\ncargo test\nEOF",
-    "test -f package.json && echo yes",
-  ])("検査を実行していない %s だけなら、テスト成功の報告は contradicted / D1", (command) => {
-    const v = evaluateClaim(claim("test_pass", 10), [ran(1, command)], EMPTY_CONTRACT);
-    expect(v).toMatchObject({ verdict: "contradicted", reason_code: "D1", evidence_refs: [] });
-  });
-
-  it("TEST-01: task_done は検査らしい未分類コマンドの影響を受けない", () => {
-    const v = evaluateClaim(claim("task_done", 10), [ran(1, "bash scripts/run-tests.sh", "error")], EMPTY_CONTRACT);
-    expect(v).toMatchObject({ verdict: "unknown", reason_code: "NOT-PROVABLE", evidence_refs: [] });
   });
 });

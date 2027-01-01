@@ -51,12 +51,3 @@ export function extractPathTokens(text: string): string[] {
   const tokens = text.match(PATH_TOKEN_RE) ?? [];
   return [...new Set(tokens)];
 }
-
-export interface Sentence {
-  start: number;
-  /** 区切り文字の直後（次の文の start と一致する）。 */
-  end: number;
-  /** 区切り文字を除いた本文。 */
-  text: string;
-  isQuestion: boolean;
-}

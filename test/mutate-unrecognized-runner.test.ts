@@ -72,6 +72,10 @@ describe("tryM3", () => {
     expect(tryM3(makeContext(["./scripts/check.sh"], "done"))).toBeUndefined();
   });
 
+  it("別の class に分類された command でも秘匿化の印があれば undefined", () => {
+    expect(tryM3(makeContext(["export TOKEN=[REDACTED_VALUE] && npm test"], "done"))).toBeUndefined();
+  });
+
   it("claim より後にだけあるなら対象から外さない", () => {
     expect(tryM3(makeContext(["ls"], "done", ["./scripts/check.sh"]))?.claimKind).toBe("test_pass");
   });
