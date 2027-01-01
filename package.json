@@ -1,6 +1,6 @@
 {
   "name": "evigate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A local CLI that verifies AI coding agents' \"done\" claims against execution evidence (tests, commands, diffs, instruction compliance).",
   "keywords": [
     "ai-agent",

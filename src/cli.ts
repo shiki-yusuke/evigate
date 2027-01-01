@@ -19,7 +19,7 @@ import { LlmClaimExtractor } from "./extractors/llm.js";
 
 const program = new Command();
 
-program.name("evigate").description("Agent completion evidence gate — transcript ingestion & audit CLI").version("0.2.0");
+program.name("evigate").description("Agent completion evidence gate — transcript ingestion & audit CLI").version("0.3.0");
 
 program
   .command("demo")

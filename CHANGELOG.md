@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 - 2027-01-02
+
+- Add `evigate demo`: audit a synthetic transcript bundled with the package and show one `contradicted`, one `proven` and one `unknown` claim. It reads none of your logs and writes no files. `ingest` and `audit` are unchanged.
+
 ## 0.2.0 - 2027-01-02
 
 First release on npm.
