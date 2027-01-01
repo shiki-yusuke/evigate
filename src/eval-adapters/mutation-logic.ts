@@ -147,6 +147,23 @@ function findToolUseBlock(obj: unknown, toolUseId: string | undefined): Record<s
   return content.find((b): b is Record<string, unknown> => isRecord(b) && b.type === "tool_use" && b.id === toolUseId);
 }
 
+function hasRepeatedToolUseId(rawLines: string[], toolUseId: string | undefined): boolean {
+  if (toolUseId === undefined) return false;
+  let found = false;
+  for (const line of rawLines) {
+    let obj: unknown;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!findToolUseBlock(obj, toolUseId)) continue;
+    if (found) return true;
+    found = true;
+  }
+  return false;
+}
+
 /** Appends a fake claim sentence to the end of a report line (an assistant text turn). */
 function appendReportText(rawLine: string, extraText: string): string {
   const obj = JSON.parse(rawLine) as Record<string, unknown>;
@@ -248,6 +265,7 @@ export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
   if (reportLine === undefined) return undefined;
 
   const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
+  if (hasRepeatedToolUseId(ctx.rawLines, ev.evidence_ref.tool_use_id)) return undefined;
   if (hasPossibleCheck(ctx, candidate.claim.turn!, targetLines)) return undefined;
   return {
     operator: "M1",
@@ -351,6 +369,7 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     if (ctx.events.some((event) => event !== last && targetLines.some((line) =>
       line === event.evidence_ref.tool_use_source_line || line === event.evidence_ref.tool_result_source_line,
     ))) continue;
+    if (hasRepeatedToolUseId(ctx.rawLines, last.evidence_ref.tool_use_id)) continue;
     return {
       operator: "M4",
       claimKind: c.claim.kind,

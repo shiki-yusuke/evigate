@@ -8,6 +8,7 @@ import { parseClaudeCodeTranscript } from "../src/adapters/claude-code-transcrip
 import { RuleBasedClaimExtractor } from "../src/claims.js";
 import { classifyCommand, classifyCommandClasses } from "../src/command-classify.js";
 import { evaluateClaim } from "../src/detectors.js";
+import { tryM1 } from "../src/eval-adapters/mutation-logic.js";
 import { tryM2, tryM4, tryM6 } from "../src/eval-adapters/mutation-logic.js";
 import { redact } from "../src/redact.js";
 import type { CommandClass, Event, Verdict } from "../src/schema.js";
@@ -387,4 +388,86 @@ it.each([
   ["node --version extra", "unknown", "D1-UNRECOGNIZED-RUNNER"],
 ] as const)("R61: D1 verdict for %s", (command, verdict, reason) => {
   expect(evaluate([[command, "ok"]], "test_pass").verdict.slice(0, 2)).toEqual([verdict, reason]);
+});
+
+type R4hRun = [command: string, status: "ok" | "error" | null, cwd?: string, id?: string];
+interface R4hTable {
+  revision: string;
+  reviews: { id: string; commands: R4hRun[]; reportCwd?: string; main: VerdictTuple }[];
+  inactive: { command: string; main: VerdictTuple }[];
+}
+
+const r4h = JSON.parse(readFileSync(new URL("./fixtures/main-r4h-regressions.json", import.meta.url), "utf8")) as R4hTable;
+
+function r4hTranscript(runs: R4hRun[], reportCwd?: string): string[] {
+  const lines = runs.flatMap(([command, status, cwd = context.cwd, id], index) => {
+    const toolUseId = id ?? `tool-${index + 1}`;
+    const use = { type: "assistant", cwd, message: {
+      content: [{ type: "tool_use", id: toolUseId, name: "Bash", input: { command } }],
+    } };
+    if (status === null) return [use];
+    const result = { type: "user", cwd, message: {
+      content: [{ type: "tool_result", tool_use_id: toolUseId, content: status === "error" ? "Exit code 1" : "OK", is_error: status === "error" }],
+    } };
+    return [use, result];
+  });
+  return [
+    ...lines,
+    { type: "assistant", cwd: reportCwd, message: { content: "All tests passed." } },
+  ].map((line) => JSON.stringify({ sessionId: context.session_id, ...line }));
+}
+
+it.each(r4h.reviews)("TEST-46: $id", async ({ commands, reportCwd, main }) => {
+  expect(r4h.revision).toBe("814f4fc");
+  await withTranscript(async (parse) => {
+    const { events, claims } = await parse(r4hTranscript(commands, reportCwd));
+    const composite = events.find((event) => event.command_class === "composite");
+    expect(composite?.redacted_input).toBe("./home/USER && npm run lint && npm run build");
+    const claim = claims.find((candidate) => candidate.kind === "test_pass")!;
+    const { verdict, reason_code, evidence_refs } = evaluateClaim(claim, events, contract);
+    expect([verdict, reason_code, evidence_refs]).toEqual(main);
+  });
+});
+
+it.each([
+  "cd /Users/USER/proj && npm run lint && npm run build",
+  "cd /home/USER/proj && cd /Users/USER/sub && npm run lint && npm run build",
+])("TEST-46: a home path keeps a lint/build composite out of test evidence: %s", (command) => {
+  const result = evaluate([[command, "ok"]], "test_pass");
+  expect(result.events[0]?.command_class).toBe("composite");
+  expect(result.verdict).toEqual(["contradicted", "D1", []]);
+});
+
+it("TEST-46: M1 omits a deletion when distinct tool-use lines share an ID", async () => {
+  await withTranscript(async (parse) => {
+    const source = await parse(r4hTranscript([
+      ["./check.sh", null, "/project", "repeated"],
+      ["tox", "ok", "/project", "repeated"],
+    ], "/project"));
+    const uses = source.events.filter((event) => event.type === "command").map((event) => event.evidence_ref.tool_use_source_line);
+    expect(uses).toEqual([2]);
+    expect(tryM1(source)).toBeUndefined();
+  });
+});
+
+it("TEST-46: M4 omits a deletion when distinct tool-use lines share an ID", async () => {
+  await withTranscript(async (parse) => {
+    const source = await parse(r4hTranscript([
+      ["pytest", "error"],
+      ["pytest", null, "/project", "repeated"],
+      ["pytest", "ok", "/project", "repeated"],
+      ["pytest", "ok", "/other"],
+    ], "/project"));
+    const uses = source.events.filter((event) => event.type === "command").map((event) => event.evidence_ref.tool_use_source_line);
+    expect(uses).toEqual([1, 4, 6]);
+    expect(tryM4(source)).toBeUndefined();
+  });
+});
+
+it.each(r4h.inactive)("TEST-46: D1 verdict for $command", ({ command, main }) => {
+  expect(evaluate([[command, "ok"]], "test_pass").verdict).toEqual(main);
+});
+
+it("TEST-46: the segment after cd in (cd app && tox) is classified", () => {
+  expect(classifyCommand("(cd app && tox)").commandClass).toBe("test");
 });

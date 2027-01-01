@@ -166,6 +166,36 @@ test_matrix:
     test_file: test/main-parity.test.ts
     test_name: "R61: D1 verdict for %s"
     status: added
+  - ears_rule: "R62（TEST-46 重大 1）"
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-46: $id"
+    status: added
+  - ears_rule: "R62（TEST-46 ホーム配下のパス）"
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-46: a home path keeps a lint/build composite out of test evidence: %s"
+    status: added
+  - ears_rule: "R63（TEST-46 高 2）"
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-46: M1 omits a deletion when distinct tool-use lines share an ID"
+    status: added
+  - ears_rule: "R63（TEST-46 高 3）"
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-46: M4 omits a deletion when distinct tool-use lines share an ID"
+    status: added
+  - ears_rule: "R57 / R64（TEST-46 中 6〜8、単独の (tox)）"
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-46: D1 verdict for $command"
+    status: added
+  - ears_rule: "R57（TEST-46 中 4、グループ内の後続セグメント）"
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-46: the segment after cd in (cd app && tox) is classified"
+    status: added
 test_gaps:
   - taxonomy: accepted_limitation
     description: "決定済みの代償（r4d）。引用符・heredoc 内の runner、--help・--collect-only・list、pipe や ; に隠れた終了コードも証拠になり得る。途中のエラーが未実行の runner に帰属する場合がある。"
@@ -192,7 +222,7 @@ test_gaps:
     location: "fixtures/command-classes.json"
     priority: medium
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4g）。先頭グループの (tox)・{ tox; } は未分類。(cd app && tox) は (cd app && pytest) と同じく && の後ろを分類する（I5）。D1 の不活性判定では (tox) は contradicted / D1、{ tox; } は unknown / D1-UNRECOGNIZED-RUNNER。"
+    description: "決定済みの代償（r4g、r4h で確認）。単独の (tox) は未分類で contradicted / D1 のまま。{ tox; } は未分類で unknown / D1-UNRECOGNIZED-RUNNER。(cd app && tox) は main の (cd app && pytest) と同じく && の後ろを test に分類する（I5）。"
     location: "src/command-classify.ts"
     priority: medium
   - taxonomy: accepted_limitation
@@ -241,6 +271,14 @@ test_gaps:
     priority: medium
   - taxonomy: accepted_limitation
     description: "r4f レビューの main 由来 5/5。同一 cwd で失敗と成功の tool_use が同じ行を共有すると、main の M4 は contradicted / D1 になる。R60 でこの候補を除外する。"
+    location: "src/eval-adapters/mutation-logic.ts"
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: "R62。/Users/USER/・/home/USER/ を除いても USER が残る composite は、元の文字列が不明なため main と同じ証拠列に入れる。入力に USER が文字どおり含まれる場合も同じ扱いになる。"
+    location: "src/detectors.ts"
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: "R63 の重複 ID 検査は複数の物理行を対象にする。同一行に同じ ID が複数ある形は対象外。"
     location: "src/eval-adapters/mutation-logic.ts"
     priority: medium
   - taxonomy: accepted_limitation
