@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2027-01-02
+
+First release on npm.
 
 - Record the check kinds of mixed commands at ingest, before redaction. A successful composite can prove a claim, or clear a failure, only for the recorded kinds, even when redaction leaves replacement markers. It can still be listed in `evidence_refs` when a claim of another kind resolves to `unknown`. Previously redacted transcripts, including anonymized exports, are classified as received. Successful commands joined with `||` still leave it ambiguous which side succeeded.
 - Re-ingest existing sessions to apply the new evidence rules. Auditing or re-ingesting with an earlier version restores its verdict rules. After upgrading, run `evigate eval` without `--resume` to recompute saved observations. Mutants regenerated from a session that contains a classified command get new case IDs; to compare results with an earlier version case by case, rerun `evigate mutate` and evaluate every case again.
