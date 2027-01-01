@@ -1,39 +1,8 @@
-// Bash コマンド文字列をコマンドクラス（test/lint/build/composite）に分類する。
-// 辞書は fixtures/command-classes.json に外部化（12-corpus-and-fixtures.md 準拠）。
-//
-// 2026-07-10 レビュー修正（R6）: 分類を保守化した。
-// - コマンドを &&/;/|/|| でセグメントに分割し、各セグメントの「先頭」にのみパターンを
-//   アンカーする（^）。`echo "npm test"` や `rg "vitest" .` のように引数内に
-//   ランナー名の文字列が現れるだけのケースを誤分類しない。
-// - echo/printf/rg/grep/cat/sed 等の表示・検索コマンドは、アンカー一致であっても
-//   デフォルトで分類対象から除外する（defense in depth）。
-// - 複数セグメントが異なるクラスに一致した場合は "composite" を返す
-//   （preflight のような明示的複合コマンドと同じ扱いにする）。
-// - `cmd || true` / `cmd || exit 0` のように失敗を握りつぶす構造を検出した場合は
-//   suppressed: true を返す（D1/D2 が exit_code だけで判断しないための材料）。
-//
-// Week 4 F11（実 corpus の人手検証で発見した FP 対応）: 辞書パターンはセグメント先頭の
-// 裸トークン（`biome`・`eslint`・`vitest` 等）を想定しており、
-// `node_modules/@biomejs/cli-darwin-arm64/biome check ...` のような「ディレクトリパス付き
-// 直接バイナリ起動」は先頭トークンが裸のランナー名と一致せず class 未分類（`-`）になっていた
-// （セッション 4dec8f00 の biome 実行が該当）。セグメント先頭トークンの
-// **basename**（ディレクトリパスを剥がしたもの）でも辞書照合するよう拡張した。
-// denylist（echo/rg/grep 等）とセグメント先頭アンカーの意味論自体は変えていない
-// （denylist・パターン照合とも、元のセグメントと basename 正規化後のセグメントの
-//  両方を試し、いずれかが一致すれば適用する）。先頭トークンにパス区切り "/" が
-//  無い場合は正規化しても変化しない（`echo node_modules/.bin/eslint` の "echo" 自体は
-//  パスではないため、basename 化しても "echo" のままで denylist は従来どおり機能する）。
-//
-// I-2026-12-31-verdict-precision: 実行済みの検査が辞書に無いだけで contradicted/D1 になる
-// 誤判定への対応。辞書の拡張と先頭の剥がし（R1〜R3）に加え、辞書に無いが検査らしい
-// コマンドを見分ける isCheckLike（R6）を置く。検出器は後者を「証拠なし」ではなく
-// 「判定できない」の根拠に使う。transcript は信頼できない入力なので、この版で足した
-// 走査はすべて線形にし、正規表現に入れ子の量指定子を使わない（R16）。
-
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import type { CommandClass, Event } from "./schema.js";
+import type { CommandClass } from "./schema.js";
+import { MAX_SHELL_DEPTH, isAssignment, scanShell, type ShellInput, type ShellSegment, type ShellWord } from "./shell-command.js";
 
 interface CommandClassesFixture {
   test: string[];
@@ -92,541 +61,589 @@ function ensurePatterns(fixturePath: string): { cls: CommandClass; regex: RegExp
   return cachedPatterns;
 }
 
-function splitSegments(command: string): string[] {
-  // 実データでは `cd dir\nnpm test\n...` のように、ヒアドキュメント/複数行文字列として
-  // 渡された Bash コマンドが多い。これらも && や ; と同じ「逐次実行される区切り」として扱う。
-  return command
-    .split(/\|\||&&|;|\n|\|/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+export type CheckKind = "test_pass" | "lint_clean" | "build_ok";
+export const CHECK_CLASS: Record<CheckKind, CommandClass> = {
+  test_pass: "test",
+  lint_clean: "lint",
+  build_ok: "build",
+};
+
+const words = (list: string): ReadonlySet<string> => new Set(list.split(" "));
+const CLASS_PREFIXES = words("env time command");
+const CHECK_PREFIXES = words("env time command nohup nice exec sudo timeout if while until ! do then else elif {");
+const SYNTAX_ONLY = words("then else fi do done esac { } ( )");
+const HEADINGS = words("for case select function");
+const NON_RUNNING_OPTIONS = words("--version --help --list --listTests --list-tests --collect-only --co --no-run --dry-run --showConfig --show-config --print-config --show-settings --show-files --fixtures --markers --setup-plan --install-types --notest");
+const RUNNERS = words("vitest jest pytest unittest mocha playwright make just tox nox rspec phpunit dotnet mvn gradle gradlew swift mix go cargo node deno ctest eslint biome ruff flake8 pylint golangci-lint rubocop shellcheck tsc vite mypy pyright preflight");
+const LINT_ENVS = words("lint fmt format style flake8 ruff pylint black isort");
+const TYPE_ENVS = words("type types typing typecheck mypy pyright");
+const DOC_ENVS = words("docs doc");
+
+function basename(value: string): string {
+  return value.slice(value.lastIndexOf("/") + 1);
 }
 
-/**
- * セグメント先頭トークンにディレクトリパスが付いている場合、basename（パスを剥がした
- * ランナー名）に置き換えたセグメントを返す（F11）。先頭トークンに "/" が無い場合
- * （すでに裸のランナー名、または "echo" のようなパスと無関係な語）は undefined を返す
- * （呼び出し側はその場合、元のセグメントのみで判定する）。
- */
-function normalizeLeadingPath(segment: string): string | undefined {
-  const match = segment.match(/^(\S+)(\s.*)?$/);
-  if (!match) return undefined;
-  const token = match[1]!;
-  const rest = match[2] ?? "";
-  if (!token.includes("/")) return undefined;
-  const base = token.slice(token.lastIndexOf("/") + 1);
-  if (!base) return undefined;
-  return `${base}${rest}`;
-}
-
-function skipSpaces(text: string, pos: number): number {
-  while (pos < text.length && /\s/.test(text[pos]!)) pos += 1;
-  return pos;
-}
-
-/**
- * pos から始まるシェルの 1 語の終わりを返す。引用符・`$(...)`・バッククォートの中の空白は
- * 語の区切りにしない（`V=$(echo npm test)` の中身を実行コマンドと取り違えないため）。
- * 閉じていない場合は末尾までを 1 語とみなす。
- */
-function skipShellWord(text: string, pos: number): number {
-  let depth = 0;
-  let quote: string | undefined;
-  for (; pos < text.length; pos += 1) {
-    const c = text[pos]!;
-    if (c === "\\" && quote !== "'") {
-      pos += 1;
-    } else if (quote !== undefined) {
-      if (c === quote) quote = undefined;
-    } else if (c === '"' || c === "'" || c === "`") {
-      quote = c;
-    } else if (c === "(") {
-      depth += 1;
-    } else if (c === ")") {
-      if (depth > 0) depth -= 1;
-    } else if (depth === 0 && /\s/.test(c)) {
-      return pos;
+function prefixEnd(input: readonly ShellWord[], check: boolean): number {
+  const prefixes = check ? CHECK_PREFIXES : CLASS_PREFIXES;
+  let i = 0;
+  while (i < input.length) {
+    const word = input[i]!;
+    if (isAssignment(word)) {
+      i++;
+      continue;
     }
+    if (word.dynamic || !prefixes.has(word.value)) break;
+    if (word.value === "command" && /^-[vV]$/.test(input[i + 1]?.value ?? "")) break;
+    i++;
+    if (!check) continue;
+    if (word.value === "timeout" && /^\d[\d.]*[smhd]?$/.test(input[i]?.value ?? "")) i++;
+    // Options on these wrappers have known meanings. Leave unknown forms opaque.
+    if (word.value === "env" && (input[i]?.value === "-i" || input[i]?.value === "--ignore-environment")) i++;
+    if (word.value === "time" && input[i]?.value === "-p") i++;
+    if (word.value === "sudo" && ["-u", "-g"].includes(input[i]?.value ?? "") && input[i + 1]) i += 2;
+    if (word.value === "nice" && input[i]?.value === "-n" && input[i + 1]) i += 2;
   }
-  return text.length;
+  return i;
 }
 
-/** pos にある前置き（`NAME=value` か `env` / `time` / `command`）を 1 つ読み飛ばす。無ければ pos のまま返す。 */
-function skipOnePrefix(segment: string, pos: number): number {
-  const assignment = /[A-Za-z_]\w*=/y;
-  assignment.lastIndex = pos;
-  if (assignment.test(segment)) return skipSpaces(segment, skipShellWord(segment, assignment.lastIndex));
-
-  const wrapper = /(?:env|time|command)(?=\s|$)/y;
-  wrapper.lastIndex = pos;
-  if (wrapper.test(segment)) return skipSpaces(segment, wrapper.lastIndex);
-  return pos;
+function optionName(word: string): string {
+  const equal = word.indexOf("=");
+  return equal === -1 ? word : word.slice(0, equal);
 }
 
-/** R2: 照合の邪魔になる前置きを剥がす。`sudo` と `bash -c "..."` は意味が変わるので剥がさない。 */
-function stripCommandPrefix(segment: string): string {
-  let pos = 0;
-  for (;;) {
-    const next = skipOnePrefix(segment, pos);
-    if (next === pos) return segment.slice(pos);
-    pos = next;
+function optionIndex(input: readonly string[], withValue: ReadonlySet<string>, start = 0): number {
+  let i = start;
+  while (i < input.length && input[i]!.startsWith("-")) {
+    const token = input[i++]!;
+    if (token === "--") break;
+    if (withValue.has(token)) i++;
   }
+  return i;
 }
 
-/** R2: `npx --yes vitest` を `npx vitest` と同じ形にする。 */
-function stripNpxYes(segment: string): string {
-  const npx = /^npx\s+/i.exec(segment);
-  if (!npx) return segment;
-  let pos = npx[0].length;
-  const yes = /(?:--yes|-y)\s+/y;
-  yes.lastIndex = pos;
-  while (yes.test(segment)) pos = yes.lastIndex;
-  return `npx ${segment.slice(pos)}`;
-}
+const PACKAGE_MANAGER_OPTIONS = words("--prefix --filter -F -w --workspace --workspace-concurrency --cwd -C");
+const RUN_WRAPPER_OPTIONS = words("--python -p --group --with --project --directory --package");
 
-// 付いていれば、runner を起動しても検査そのものは走らないオプション。
-const NON_RUNNING_OPTIONS = new Set("--version -V --help --list --listTests --collect-only --co --no-run --dry-run".split(" "));
-// tox / nox の環境名のうち、テスト以外を指すもの。
-const NON_TEST_ENV_RE = /lint|docs|fmt|format|type|mypy/i;
-
-/** `tox -e lint,docs` / `nox -s lint docs` で選ばれた環境の名前。指定が無ければ空。 */
-function selectedEnvs(tokens: string[]): string[] {
-  const envs: string[] = [];
-  let selecting = false;
-  for (const token of tokens.slice(1)) {
-    if (token === "--") break; // 以降は中のコマンドへ渡す引数
-    const flag = /^(?:-e|-s|--sessions?)(?:=(.*))?$/.exec(token);
-    if (flag) {
-      selecting = flag[1] === undefined;
-      if (flag[1]) envs.push(...flag[1].split(","));
-    } else if (token.startsWith("-")) {
-      selecting = false;
-    } else if (selecting) {
-      envs.push(...token.split(","));
-      selecting = tokens[0] === "nox"; // nox の -s だけが複数の値を取る
-    }
+function runnerIndex(input: readonly string[]): number | undefined {
+  const head = input[0];
+  if (head === "npx" || head === "bunx" || head === "uvx") return optionIndex(input, RUN_WRAPPER_OPTIONS, 1);
+  if ((head === "pnpm" && ["exec", "dlx"].includes(input[1] ?? "")) || (head === "yarn" && input[1] === "dlx") || (head === "bundle" && input[1] === "exec")) {
+    return optionIndex(input, RUN_WRAPPER_OPTIONS, 2);
   }
-  return envs.filter((env) => env.length > 0);
-}
-
-/** R19: 版の表示・一覧・コンパイルだけの呼び出しと、テスト以外の環境だけを選んだ tox / nox。 */
-function isNonRunningInvocation(segment: string): boolean {
-  const tokens = segment.split(/\s+/);
-  if (tokens.some((t) => NON_RUNNING_OPTIONS.has(t.split("=", 1)[0]!))) return true;
-  if (/^(?:(?:npx|pnpm\s+exec)\s+)?biome\s+format(?=\s|$)/i.test(segment)) return true;
-
-  const head = tokens[0];
-  if (head === "go" && tokens[1] === "test") return tokens.some((t) => t === "-c" || t === "-list" || t.startsWith("-list="));
-  if (head === "tox" || head === "nox") {
-    if (tokens.includes("-l")) return true;
-    const envs = selectedEnvs(tokens);
-    // `tox -e py313,lint` はテストも走るので、全部がテスト以外のときだけ外す。
-    return envs.length > 0 && envs.every((env) => NON_TEST_ENV_RE.test(env));
-  }
-  return false;
-}
-
-function classifySegment(rawSegment: string, patterns: { cls: CommandClass; regex: RegExp }[]): CommandClass | undefined {
-  const segment = stripNpxYes(stripCommandPrefix(rawSegment));
-  const withoutPath = normalizeLeadingPath(segment);
-  const normalized = withoutPath === undefined ? undefined : stripNpxYes(withoutPath);
-  if (DENYLISTED_HEAD.test(segment)) return undefined;
-  if (normalized !== undefined && DENYLISTED_HEAD.test(normalized)) return undefined;
-  if (isNonRunningInvocation(normalized ?? segment)) return undefined;
-
-  for (const { cls, regex } of patterns) {
-    if (regex.test(segment)) return cls;
-    if (normalized !== undefined && regex.test(normalized)) return cls;
+  if (["uv", "poetry", "pdm", "pipenv"].includes(head ?? "") && input[1] === "run") {
+    return optionIndex(input, RUN_WRAPPER_OPTIONS, 2);
   }
   return undefined;
 }
 
-/**
- * command 文字列をコマンドクラスに分類する。マッチしなければ commandClass は undefined。
- * @param fixturePath テスト時などに差し替え可能。省略時は fixtures/command-classes.json を使う。
- */
-export function classifyCommand(command: string, fixturePath: string = DEFAULT_FIXTURE_PATH): ClassifyResult {
-  const patterns = ensurePatterns(fixturePath);
-  // R18: 引用符や heredoc の中の `|` と改行で分割すると、検索パターンや commit 本文の途中が
-  // セグメントの先頭になり、検査の実行に見えてしまう。分割より前に隠す。
-  const { text } = maskQuotesAndComments(stripHeredocBodies(command));
+function isPython(head: string | undefined): boolean {
+  return /^python(?:3|3\.\d+|)$/.test(head ?? "");
+}
 
+interface Invocation {
+  stops: boolean;
+  ambiguous: boolean;
+  blocked?: CommandClass;
+  environments?: Set<CommandClass>;
+}
+
+function environmentClasses(head: string, args: readonly string[]): { classes: Set<CommandClass>; hasName: boolean } | undefined {
   const classes = new Set<CommandClass>();
-  let openParens = 0;
-  for (const segment of splitSegments(text)) {
-    const cls = classifySegment(stripClosingParens(segment, openParens), patterns);
-    if (cls) classes.add(cls);
-    openParens = parensAfter(segment, openParens);
+  let selecting = false;
+  let explicit = false;
+  let hasName = false;
+  for (const arg of args) {
+    if (arg === "--") break;
+    const match = head === "tox"
+      ? /^(?:-e=?|--env=)(.*)$/.exec(arg)
+      : /^(?:-s=?|--sessions?=)(.*)$/.exec(arg);
+    let selected: string | undefined;
+    if (match || (head === "tox" ? arg === "--env" : /^--sessions?$/.test(arg))) {
+      explicit = true;
+      selected = match?.[1];
+      selecting = !selected || head === "nox";
+    } else if (arg.startsWith("-")) {
+      selecting = false;
+    } else if (selecting) {
+      selected = arg;
+      selecting = head === "nox";
+    }
+    if (!selected) continue;
+    for (const value of selected.split(",")) {
+      const env = value.trim().toLowerCase();
+      if (!env) continue;
+      hasName = true;
+      if (LINT_ENVS.has(env)) classes.add("lint");
+      else if (TYPE_ENVS.has(env)) classes.add("build");
+      else if (!DOC_ENVS.has(env)) classes.add("test");
+    }
+  }
+  return explicit ? { classes, hasName } : undefined;
+}
+
+function inspectInvocation(input: ShellWord[], dictionaryClass: CommandClass | undefined): Invocation {
+  const values = input.map((word) => word.value);
+  values[0] = basename(values[0] ?? "");
+  const delegated = runnerIndex(values);
+  const headIsPackage = ["npm", "pnpm", "yarn", "bun"].includes(values[0]!);
+  if (delegated === undefined && headIsPackage) {
+    const separator = values.indexOf("--", 1);
+    return { stops: false, ambiguous: separator !== -1 && values.slice(separator + 1).some((arg) => NON_RUNNING_OPTIONS.has(optionName(arg))) };
   }
 
-  const suppressed = SUPPRESSION_PATTERN.test(text);
-
-  if (classes.size === 0) return { commandClass: undefined, suppressed };
-  if (classes.size === 1) return { commandClass: [...classes][0], suppressed };
-  return { commandClass: "composite", suppressed };
-}
-
-/** 検査の成否を主張する claim の種別（D1/D2 が command_class と突き合わせる 3 種）。 */
-export type CheckKind = "test_pass" | "lint_clean" | "build_ok";
-
-function keywordPattern(words: string): RegExp {
-  // 境界を限定した独立トークンだけに一致させる（latest.txt や contest を拾わない）。
-  return new RegExp(`(?:^|[/._:-])(?:check|ci|verify|validate|preflight|${words})(?=$|[/._:-])`, "i");
-}
-
-const CHECK_KEYWORDS: Record<CheckKind, RegExp> = {
-  test_pass: keywordPattern(
-    "test|tests|runtests|unittests|spec|specs|unittest|pytest|vitest|jest|mocha|rspec|phpunit|tox|nox|ctest|e2e",
-  ),
-  lint_clean: keywordPattern("lint|eslint|biome|ruff|flake8|pylint|clippy|rubocop|stylelint|shellcheck"),
-  build_ok: keywordPattern("build|tsc|typecheck|mypy|pyright|compile"),
-};
-// 整形の確認（`npm run format:check`）は 3 種のどの検査でもないので、その `check` は数えない。
-const FORMAT_CHECK_RE = /(?:format|fmt|prettier)[:._-]check|check[:._-](?:format|fmt)/gi;
-
-function words(list: string): ReadonlySet<string> {
-  return new Set(list.split(" "));
-}
-
-// ループや分岐の見出しと終わり。語を並べるだけで、コマンドは実行しない。
-const COMPOUND_HEADS = words("for case select function done fi esac");
-const SHELL_HEADS = words("bash sh zsh");
-const INTERPRETER_RE = /^(?:node|python(?:3(?:\.\d+)?)?|bash|sh|zsh|ruby|perl|php|tsx|ts-node|source|\.)$/;
-const INTERPRETER_VALUE_OPTIONS = words("-r --require --import --loader --experimental-loader --tsconfig -W -X");
-const INFO_OPTIONS = words("--version -V --help");
-const NO_OPTIONS: ReadonlySet<string> = new Set();
-
-// 後ろに書かれた別のコマンドを実行する前置き。値は「次の語を値に取るオプション」。
-const WRAPPERS = new Map<string, ReadonlySet<string>>([
-  ["env", words("-u -C")],
-  ["time", NO_OPTIONS],
-  ["command", NO_OPTIONS],
-  ["sudo", words("-u -g")],
-  ["nohup", NO_OPTIONS],
-  ["nice", words("-n")],
-  ["timeout", words("-k -s")],
-  ["xargs", words("-n -I -P -L")],
-  ["npx", words("-p --package")],
-  ["bunx", words("-p --package")],
-]);
-
-// サブコマンドやタスク名で中身が決まる runner。値は、検査ではないサブコマンド（導入・削除・照会）。
-const JS_PACKAGE_COMMANDS = words("install i add remove uninstall ci update up view ls list info pkg why outdated config");
-const RUNNERS = new Map<string, ReadonlySet<string>>([
-  ...["npm", "pnpm", "yarn", "bun"].map((head) => [head, JS_PACKAGE_COMMANDS] as const),
-  ["uv", words("add remove sync pip")],
-  ["poetry", words("add install show")],
-  ["cargo", words("add install")],
-  ["go", words("get install")],
-  ..."make just task rake nx turbo gradle gradlew mvn dotnet deno hatch pdm composer bazel docker bundle"
-    .split(" ")
-    .map((head) => [head, NO_OPTIONS] as const),
-]);
-// `uv run python -m unittest` のように、後ろに任意のコマンドを取るサブコマンド。
-const EXEC_SUBCOMMANDS = new Map<string, ReadonlySet<string>>([
-  ...["uv", "poetry", "hatch", "pdm"].map((head) => [head, words("run")] as const),
-  ...["npm", "pnpm", "yarn", "bun", "bundle"].map((head) => [head, words("exec x dlx")] as const),
-]);
-const RUNNER_VALUE_OPTIONS = words(
-  "--prefix --filter -F -C --cwd --dir --directory --workspace -f --file -p --project --package --manifest-path --with",
-);
-// 同じ綴りでも runner によって値を取らないもの（`pnpm -w`、`nx -t test`）があるので分ける。
-const RUNNER_EXTRA_VALUE_OPTIONS = new Map<string, ReadonlySet<string>>([
-  ["npm", words("-w")],
-  ["docker", words("-t --tag --target --build-arg -v -e -w --name")],
-]);
-
-// `bash -c` と `$(...)` の入れ子をたどる深さの上限（信頼できない入力で再帰を伸ばさない）。
-const MAX_NESTING = 5;
-
-/**
- * heredoc の本文を取り除く。ファイルへ書き出す文章を検査の実行と見なさないため。
- * 終端行が無い `<<WORD` はシフト演算などの可能性があるので、何も取り除かない。
- */
-function stripHeredocBodies(command: string): string {
-  if (!command.includes("<<")) return command;
-  const lines = command.split("\n");
-  const withoutTabs = (line: string) => line.replace(/^\t+/, "");
-  // 終端が後ろに無い `<<WORD` のたびに末尾まで探すと 2 乗になるため、最後の出現行を先に引く。
-  const lastExact = new Map(lines.map((line, i) => [line, i]));
-  const lastUntabbed = new Map(lines.map((line, i) => [withoutTabs(line), i]));
-
-  const out: string[] = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    let cursor = i;
-    const kept = lines[i]!.replace(
-      /(?<!<)<<(?!<)(-?)[ \t]*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][\w.-]*))/g,
-      (marker: string, dash: string, single?: string, double?: string, bare?: string) => {
-        const word = single ?? double ?? bare!;
-        const last = (dash ? lastUntabbed : lastExact).get(word);
-        if (last === undefined || last <= cursor) return marker;
-        do cursor += 1;
-        while ((dash ? withoutTabs(lines[cursor]!) : lines[cursor]) !== word);
-        return " ";
-      },
-    );
-    out.push(kept);
-    i = cursor;
+  let index = delegated ?? 0;
+  let head = basename(values[index] ?? "").split("@", 1)[0]!;
+  if (isPython(head) && values[index + 1] === "-m") {
+    index += 2;
+    head = values[index] ?? "";
   }
-  return out.join("\n");
+  const args = values.slice(index + 1);
+  const end = args.indexOf("--");
+  const options = end < 0 ? args : args.slice(0, end);
+  const flags = new Set(options.map(optionName));
+  const sub = args[0];
+  const runner = RUNNERS.has(head) || (delegated === undefined && dictionaryClass !== undefined);
+  const stops = runner && (
+    [...NON_RUNNING_OPTIONS].some((option) => flags.has(option)) ||
+    (flags.has("-h") && (index === 0 || head === "unittest" || head === "pytest")) ||
+    (flags.has("-V") && head !== "ctest" && head !== "mvn") ||
+    (head === "node" && flags.has("-v")) ||
+    ((head === "tox" || head === "nox") && flags.has("-l")) ||
+    (head === "tox" && sub === "config") ||
+    (head === "go" && ((sub === "test" && (flags.has("-c") || flags.has("-list"))) || (["test", "vet", "build"].includes(sub ?? "") && flags.has("-n")))) ||
+    (["gradle", "gradlew"].includes(head) && flags.has("-m")) ||
+    (head === "vitest" && sub === "list") ||
+    (head === "biome" && ["format", "version", "migrate", "init", "explain", "rage"].includes(sub ?? "")) ||
+    (head === "make" && (["--just-print", "--recon", "--question"].some((flag) => flags.has(flag)) || [...flags].some((flag) => /^-[a-zA-Z]*[nq][a-zA-Z]*$/.test(flag))))
+  );
+
+  const skipTests = options.findLast((arg) => optionName(arg) === "-DskipTests");
+  const skipTestPhase = options.findLast((arg) => optionName(arg) === "-Dmaven.test.skip");
+  const skipMavenTest = head === "mvn" && (
+    skipTests === "-DskipTests" || skipTests === "-DskipTests=true" || skipTestPhase === "-Dmaven.test.skip=true"
+  );
+  const environmentRunner = head === "tox" || head === "nox";
+  const dynamicSelection = environmentRunner && input.slice(index + 1, index + options.length + 1).some((word) => word.dynamic);
+  const selection = !stops && environmentRunner && !dynamicSelection ? environmentClasses(head, args) : undefined;
+  const ambiguous = !stops && (
+    dynamicSelection || selection?.hasName === false ||
+    (head === "biome" && !["check", "ci", "lint"].includes(sub ?? "")) ||
+    (runner && end !== -1 && args.slice(end + 1).some((arg) => NON_RUNNING_OPTIONS.has(optionName(arg))))
+  );
+  return { stops, ambiguous, blocked: skipMavenTest ? "test" : undefined, environments: selection?.hasName ? selection.classes : undefined };
 }
 
-// 引用符を外しても 1 語のまま変わらない文字列（`"$ROOT/node_modules/.bin/vitest"` など）。
-const PLAIN_WORD_RE = /^[\w./$@{}~+:][\w./$@{}~+:-]*$/;
+interface SegmentMatch {
+  commandClass?: CommandClass;
+  operands: ShellWord[];
+  invocation: Invocation;
+}
 
-/**
- * コメントを消し、引用符で囲まれた文字列を NUL で挟んだ番号に置き換える。
- * 番号にするのは、区切り文字の分割（splitSegments）の後で `bash -c` の中身だけを引き直すため。
- * 空白も区切り文字も含まない 1 語は、シェルと同じく引用符だけを外す（実行ファイルのパスを
- * 引用符で囲んだ実行を見失わないため。区切りを含まないので、新しいセグメントは生まれない）。
- */
-function maskQuotesAndComments(command: string): { text: string; quoted: string[] } {
-  const src = command.replaceAll("\0", "");
-  const quoted: string[] = [];
-  let text = "";
-  let unclosedDouble = false;
-  let unclosedSingle = false;
-  const mask = (content: string): string => {
-    if (PLAIN_WORD_RE.test(content)) return content;
-    quoted.push(content);
-    return `\0${quoted.length - 1}\0`;
+function matchSegment(segment: ShellSegment, patterns: ReturnType<typeof ensurePatterns>): SegmentMatch {
+  const index = prefixEnd(segment.words, false);
+  const input = segment.words.slice(index);
+  const defaultMatch: SegmentMatch = { operands: [], invocation: { stops: false, ambiguous: false } };
+  if (!input[0] || segment.header || HEADINGS.has(input[0].masked)) return defaultMatch;
+  const head = input[0].value;
+  const base = basename(head);
+  let commandClass: CommandClass | undefined;
+  let operands: ShellWord[] = [];
+
+  // Only the executable word is decoded for dictionary matching.
+  const args = input.slice(1);
+  if (base === "mvn") {
+    let skip = 0;
+    while (args[skip]?.masked.startsWith("-")) skip++;
+    if (skip) args.splice(0, skip);
+  }
+  if (base === "npx") {
+    let skip = 0;
+    while (args[skip]?.masked === "--yes" || args[skip]?.masked === "-y") skip++;
+    if (skip) args.splice(0, skip);
+  }
+  const safeHead = !/\s/.test(base) && (!input[0].dynamic || /^\$(?:\w+|\{\w+\})\/[\w./@-]+$/.test(head));
+  if (safeHead && base && !DENYLISTED_HEAD.test(base)) {
+    const suffix = args.length ? " " + args.map((word) => word.masked).join(" ") : "";
+    const original = /\s/.test(head) ? base : head;
+    const patternText = original + suffix;
+    const withoutPath = base + suffix;
+    for (const { cls, regex } of patterns) {
+      const match = regex.exec(patternText) ?? (withoutPath === patternText ? null : regex.exec(withoutPath));
+      const headLength = match?.input === patternText ? original.length : base.length;
+      if (!match || match[0].length < headLength) continue;
+      commandClass = cls;
+      let offset = headLength;
+      operands = args.filter((word) => {
+        offset++;
+        const afterMatch = offset >= match[0].length || (offset < match[0].length && offset + word.masked.length > match[0].length);
+        offset += word.masked.length;
+        return afterMatch;
+      });
+      break;
+    }
+  }
+  const invocation = inspectInvocation(input, commandClass);
+  if (invocation.stops || invocation.ambiguous || (invocation.blocked !== undefined && invocation.blocked === commandClass)) commandClass = undefined;
+  if (invocation.environments && !invocation.environments.has("test") && commandClass === "test") commandClass = undefined;
+  return { commandClass, operands, invocation };
+}
+
+export interface CommandSegmentClass {
+  text: string;
+  commandClass: CommandClass | undefined;
+  explicitComposite: boolean;
+  executionCertain: boolean;
+}
+
+const CONDITIONS = words("test [ [[ which type hash");
+
+function isConditional(segment: ShellSegment): boolean {
+  const input = segment.words.slice(prefixEnd(segment.words, true)).map((word) => word.value);
+  const head = basename(input[0] ?? "");
+  if (CONDITIONS.has(head)) return true;
+  if (head === "command" && /^-[vV]$/.test(input[1] ?? "")) return true;
+  if (["grep", "egrep", "fgrep"].includes(head)) return input.slice(1).some((arg) => /^-[a-z]*q[a-z]*$/.test(arg));
+  return head === "git" && gitSubcommand(input) === "diff" && input.some((arg) => arg === "--quiet" || arg === "--exit-code");
+}
+
+function isSuppression(segment: ShellSegment): boolean {
+  if (segment.before !== "||") return false;
+  const [word, arg] = segment.words;
+  if (!word || word.dynamic) return false;
+  const head = word.value.toLowerCase();
+  return head === "true" || (head === "exit" && arg?.value === "0" && !arg.dynamic);
+}
+
+function classifySegments(input: ShellInput, patterns: ReturnType<typeof ensurePatterns>, failed: boolean): CommandSegmentClass[] {
+  let executionCertain = true;
+  return input.segments.map((segment, i) => {
+    const suppression = isSuppression(segment);
+    if (segment.before === "||" && !suppression) executionCertain = false;
+    if (failed && segment.before === "&&" && i > 0 && isConditional(input.segments[i - 1]!)) executionCertain = false;
+    const { commandClass } = matchSegment(segment, patterns);
+    return { text: segment.text, commandClass, explicitComposite: commandClass === "composite", executionCertain };
+  });
+}
+
+/** R22 and R28: `failed` enables the short-circuit rule that depends on the tool outcome. */
+export function classifyCommandClasses(command: string, failed = false): CommandSegmentClass[] {
+  return classifySegments(scanShell(command), ensurePatterns(DEFAULT_FIXTURE_PATH), failed);
+}
+
+/** fixturePath can be supplied by callers using a custom classification dictionary. */
+export function classifyCommand(command: string, fixturePath = DEFAULT_FIXTURE_PATH): ClassifyResult {
+  const input = scanShell(command);
+  const classes = new Set(classifySegments(input, ensurePatterns(fixturePath), false).map((segment) => segment.commandClass));
+  classes.delete(undefined);
+  return {
+    commandClass: classes.size > 1 ? "composite" : classes.values().next().value,
+    suppressed: input.segments.some(isSuppression) || (input.unreadable && SUPPRESSION_PATTERN.test(command)),
   };
+}
 
-  for (let i = 0; i < src.length; i += 1) {
-    const c = src[i]!;
-    if (c === "\\" && /["'\\#]/.test(src[i + 1] ?? "")) {
-      text += c + src[i + 1]!;
-      i += 1;
-    } else if (c === "\\" && /[|;&]/.test(src[i + 1] ?? "")) {
-      text += "_"; // エスケープした区切り文字（`grep a\|b`）は、ただの文字
-      i += 1;
-    } else if (c === "#" && (i === 0 || /[\s;|&]/.test(src[i - 1]!))) {
-      // 引用符より先に見る。`# don't` のアポストロフィを引用符の始まりにしないため。
-      const eol = src.indexOf("\n", i);
-      i = (eol === -1 ? src.length : eol) - 1;
-    } else if (c === "'" && !unclosedSingle) {
-      const end = src.indexOf("'", i + 1);
-      if (end === -1) {
-        unclosedSingle = true;
-        text += c;
-        continue;
+const INACTIVE = words("type hash echo printf rg grep egrep fgrep ag cat bat sed awk less more head tail ls cd pushd popd mkdir rmdir rm cp mv ln touch wc diff cmp chmod chown open code pwd export unset set shopt alias local declare typeset readonly return exit break continue wait read true false : sleep which whereis curl wget kill pkill pgrep ps lsof test [ [[ tree stat du df tar zip unzip gzip gunzip sort uniq tee cut tr paste column nl seq file basename dirname realpath readlink jq yq date printenv id whoami uname hostname shasum sha256sum md5 md5sum base64 xxd od pbcopy pbpaste sqlite3 psql");
+const GIT_INACTIVE = words("status diff log show add commit push pull fetch checkout switch restore branch merge rebase stash reset rm mv tag remote clone init config rev-parse rev-list ls-files ls-tree ls-remote cat-file blame grep describe worktree cherry-pick revert clean apply am format-patch reflog shortlog merge-base symbolic-ref for-each-ref show-ref check-ignore update-index submodule sparse-checkout lfs notes gc archive version --version help");
+const BREW_INACTIVE = words("install uninstall reinstall list ls info search update upgrade tap untap link unlink cleanup outdated deps doctor services --prefix --version");
+const CONTAINER_INACTIVE = words("ps logs images pull stop rm rmi down inspect get describe version info login");
+const PACKAGE_INACTIVE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["npm", words("install i ci add remove rm uninstall update up view ls list info pkg why outdated config init create link unlink login logout whoami cache prune dedupe audit fund doctor")],
+  ["pnpm", words("install i add remove rm uninstall update up why list ls outdated config store link unlink init create import prune dedupe audit fetch")],
+  ["yarn", words(" install add remove up upgrade why info list config cache link unlink init create dedupe audit set")],
+  ["bun", words("install i add remove rm update link unlink pm init create upgrade")],
+  ["pip", words("install uninstall show list freeze check download")],
+  ["uv", words("add remove sync pip lock venv")],
+  ["poetry", words("add install show lock update")],
+  ["pdm", words("add install show lock update")],
+  ["gem", words("install")],
+  ["apt", words("install")],
+  ["apt-get", words("install")],
+  ["bundle", words("install")],
+  ["cargo", words("add new init fetch update")],
+  ["go", words("get mod")],
+]);
+
+const KEYWORDS = {
+  common: words("check ci verify validate preflight"),
+  test_pass: words("test tests runtests unittests spec specs unittest pytest vitest jest mocha rspec phpunit tox nox ctest e2e playwright cypress"),
+  lint_clean: words("lint eslint biome ruff flake8 pylint clippy rubocop stylelint shellcheck vet"),
+  build_ok: words("build tsc typecheck mypy pyright compile"),
+};
+function isKeyword(value: string, kind: CheckKind): boolean {
+  const token = value.toLowerCase();
+  return KEYWORDS.common.has(token) || KEYWORDS[kind].has(token);
+}
+
+const GIT_OPTIONS = words("-C -c");
+function gitSubcommandIndex(input: readonly string[]): number {
+  let index = 1;
+  while (input[index] === "--no-pager" || GIT_OPTIONS.has(input[index] ?? "")) index += input[index] === "--no-pager" ? 1 : 2;
+  return index;
+}
+function gitSubcommand(input: readonly string[]): string | undefined {
+  return input[gitSubcommandIndex(input)];
+}
+
+interface DelegatedCode {
+  code?: string;
+  dynamic?: boolean;
+  /** Only these invocations can be marked inactive based entirely on the delegate. */
+  transparent: boolean;
+}
+
+function codeArgument(word: ShellWord | undefined, transparent: boolean): DelegatedCode {
+  return { code: word?.value, dynamic: word?.dynamic, transparent };
+}
+
+function shellWord(value: string): string {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+function delegatedArgv(input: ShellWord[], transparent: boolean): DelegatedCode {
+  if (!input.length || input[0]!.dynamic) return { transparent };
+  // Preserve boundaries when passing a known argv to another scanner. An expanded
+  // argv can identify a possible rerun but is insufficient to establish inactivity.
+  const code = input.map((word) => /^[\w./:=@%+,\[\]-]+$/.test(word.value) ? word.value : shellWord(word.value)).join(" ");
+  return { code, dynamic: input.some((word) => word.dynamic), transparent };
+}
+
+const FIND_EXEC = words("-exec -execdir -ok -okdir");
+const FD_EXEC = words("-x -X --exec --exec-batch");
+const XARGS_VALUES = words("-a --arg-file -d --delimiter -E -e --eof -I -i --replace -L -l --max-lines -n --max-args -P --max-procs -s --max-chars");
+const SHELLS = words("bash sh zsh");
+const SHELL_VALUES = words("-o +o -O +O --rcfile --init-file");
+const SSH_VALUES = words("-B -b -c -D -E -e -F -I -i -J -L -l -m -O -o -P -p -Q -R -S -W -w");
+const EXEC_VALUES = words("-e --env --env-file -u --user -w --workdir -c --container -n --namespace --context");
+
+function heredocCode(segment: ShellSegment): DelegatedCode {
+  const doc = segment.heredocs.at(-1);
+  return { code: doc?.body, dynamic: doc?.quoted === false && /[$`]/.test(doc.body ?? ""), transparent: true };
+}
+
+function delegatedCode(segment: ShellSegment, previous: ShellSegment | undefined, input: ShellWord[]): DelegatedCode | undefined {
+  const argv = input.map((word) => word.value);
+  const head = basename(argv[0] ?? "");
+  if (SHELLS.has(head)) {
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!;
+      if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(arg)) return codeArgument(input[i + 1], true);
+      if (SHELL_VALUES.has(arg) || /^-[a-zA-Z]*[oO]$/.test(arg)) i++;
+      else if (arg === "--" || !arg.startsWith("-")) return { transparent: true };
+    }
+    if (segment.heredocs.length) return heredocCode(segment);
+    if (segment.redirect) return { transparent: true };
+    if (previous && (segment.before === "|" || segment.before === "|&")) {
+      const producer = previous.words.slice(prefixEnd(previous.words, true));
+      if (producer[0]?.value === "cat" && producer.length === 1) return heredocCode(previous);
+      if (producer[0]?.value === "echo" && producer.length > 1 && producer.slice(1).every((word) => !word.dynamic && !word.value.startsWith("-"))) {
+        return { code: producer.slice(1).map((word) => word.value).join(" "), transparent: true };
       }
-      text += mask(src.slice(i + 1, end));
-      i = end;
-    } else if (c === '"' && !unclosedDouble) {
-      let end = i + 1;
-      while (end < src.length && src[end] !== '"') end += src[end] === "\\" ? 2 : 1;
-      if (end >= src.length) {
-        unclosedDouble = true;
-        text += c;
-        continue;
+    }
+    return { transparent: true };
+  }
+
+  if (head === "find" || head === "fd") {
+    const exec = argv.findIndex((arg) => (head === "find" ? FIND_EXEC : FD_EXEC).has(arg));
+    if (exec === -1) return { code: "", transparent: true };
+    if (head === "fd") return delegatedArgv(input.slice(exec + 1), true);
+    const commands: string[] = [];
+    let dynamic = false;
+    for (let i = exec; i < argv.length; i++) {
+      if (!FIND_EXEC.has(argv[i]!)) continue;
+      const first = ++i;
+      while (i < argv.length && argv[i] !== ";" && argv[i] !== "+") i++;
+      if (i === argv.length) return { code: commands.join("; "), dynamic: true, transparent: true };
+      const delegate = delegatedArgv(input.slice(first, i), true);
+      if (delegate.code !== undefined) commands.push(delegate.code);
+      dynamic ||= delegate.code === undefined || delegate.dynamic === true;
+    }
+    return { code: commands.join("; "), dynamic, transparent: true };
+  }
+  if (head === "xargs") {
+    const index = optionIndex(argv, XARGS_VALUES, 1);
+    return index === argv.length ? { code: "", transparent: true } : delegatedArgv(input.slice(index), true);
+  }
+  if (head === "trap") {
+    const code = input[argv[1] === "--" ? 2 : 1];
+    return !code || code.value === "-" ? { code: "", transparent: true } : codeArgument(code, true);
+  }
+  if (head === "git") {
+    const index = gitSubcommandIndex(argv);
+    if (argv[index] === "rebase") {
+      const commands: string[] = [];
+      let dynamic = false;
+      for (let i = index + 1; i < argv.length && argv[i] !== "--"; i++) {
+        const arg = argv[i]!;
+        if (!["-x", "--exec"].includes(optionName(arg))) continue;
+        const argument = arg.includes("=")
+          ? { code: arg.slice(arg.indexOf("=") + 1), dynamic: input[i]!.dynamic }
+          : codeArgument(input[++i], true);
+        commands.push(argument.code ?? "");
+        dynamic ||= argument.code === undefined || argument.dynamic === true;
       }
-      text += mask(src.slice(i + 1, end).replace(/\\(["\\$`])/g, "$1"));
-      i = end;
-    } else {
-      text += c;
+      if (commands.length) return { code: commands.join("; "), dynamic, transparent: true };
+    }
+    if (argv[index] === "submodule" && argv[index + 1] === "foreach") {
+      return codeArgument(input[index + (argv[index + 2] === "--recursive" ? 3 : 2)], true);
+    }
+    if (argv[index] === "bisect" && argv[index + 1] === "run") return delegatedArgv(input.slice(index + 2), false);
+  }
+
+  if (head === "ssh" || head === "eval") {
+    const index = head === "ssh" ? optionIndex(argv, SSH_VALUES, 1) + 1 : 1;
+    const code = input.slice(index);
+    return { code: code.length ? code.map((word) => word.value).join(" ") : undefined, transparent: false };
+  }
+  if (head === "su" || head === "nix-shell") {
+    const index = argv.indexOf(head === "su" ? "-c" : "--run");
+    return index !== -1 ? codeArgument(input[index + 1], false) : undefined;
+  }
+  if (["docker", "podman", "kubectl"].includes(head)) {
+    const exec = optionIndex(argv, EXEC_VALUES, 1);
+    if (argv[exec] === "exec") {
+      const target = optionIndex(argv, EXEC_VALUES, exec + 1);
+      const command = head === "kubectl" ? argv.indexOf("--", target + 1) + 1 : target + 1;
+      if (command > 0) return delegatedArgv(input.slice(command), false);
     }
   }
-  return { text, quoted };
+  return undefined;
 }
 
-function countOf(text: string, char: string): number {
-  return text.split(char).length - 1;
-}
-
-/**
- * `(cd web && ./test)` を分割した後半のように、前で開いた `(` を閉じるだけの末尾の `)` を落とす。
- * openParens（前で開いたままの数）を上限にするのは、`case` の `test)` を語と取り違えないため。
- */
-function stripClosingParens(text: string, openParens: number): string {
-  let unmatched = Math.min(openParens, countOf(text, ")") - countOf(text, "("));
-  let end = text.length;
-  while (unmatched > 0 && end > 0 && /[\s)]/.test(text[end - 1]!)) {
-    if (text[end - 1] === ")") unmatched -= 1;
-    end -= 1;
-  }
-  return text.slice(0, end);
-}
-
-/** segment を読み終えた時点で開いたままの `(` の数。 */
-function parensAfter(segment: string, openParens: number): number {
-  return Math.max(0, openParens + countOf(segment, "(") - countOf(segment, ")"));
-}
-
-/** リダイレクトを対象の語ごと取り除く。`> test.log` の出力先を検査の名前と取り違えないため。 */
-function stripRedirects(text: string): string {
-  return text.replace(/(?<![<>])[&\d]?(?:>>|>\||>|<)&?[ \t]*[^\s;|&<>()]+/g, " ");
-}
-
-function basename(token: string): string {
-  return token.slice(token.lastIndexOf("/") + 1);
-}
-
-/** from 以降で最初の、オプションでもその値でもない語の位置。無ければ tokens.length。 */
-function nextOperand(tokens: string[], from: number, ...valueOptions: ReadonlySet<string>[]): number {
-  let i = from;
-  while (i < tokens.length && tokens[i]!.startsWith("-")) i += valueOptions.some((set) => set.has(tokens[i]!)) ? 2 : 1;
-  return Math.min(i, tokens.length);
-}
-
-/** token が `-lc` のような短いオプションの束で、letters のどれかを含むか。 */
-function isBundleWith(token: string, letters: RegExp): boolean {
-  return token.length <= 8 && /^-[A-Za-z]+$/.test(token) && letters.test(token);
-}
-
-function matchesKeyword(token: string | undefined, kind: CheckKind): boolean {
-  return token !== undefined && CHECK_KEYWORDS[kind].test(token.replace(FORMAT_CHECK_RE, ""));
-}
-
-/** R6 (c): インタプリタに渡したスクリプトかモジュールが検査らしいか。args はインタプリタ名より後ろの語。 */
-function isCheckLikeInterpreterCall(head: string, args: string[], quoted: string[], kind: CheckKind, depth: number): boolean {
-  const isShell = SHELL_HEADS.has(head);
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i]!;
-    if (isShell && isBundleWith(arg, /c/)) {
-      const script = args[nextOperand(args, i + 1)];
-      return script !== undefined && isCheckLikeAt(script.replace(/\0(\d+)\0/g, (_, n: string) => quoted[Number(n)]!), kind, depth + 1);
-    }
-    if (isShell && isBundleWith(arg, /o$/)) {
-      i += 1; // `-euo pipefail`
-    } else if (!isShell && arg === "-m") {
-      // `python -m coverage run -m pytest` のように 2 つ目の -m が本体のことがある。
-      return args.some((module, j) => j > i && args[j - 1] === "-m" && matchesKeyword(module, kind));
-    } else if (!isShell && (arg === "--eval" || arg === "--print" || isBundleWith(arg, head === "php" ? /r/ : /[cep]/))) {
-      return false; // 引数はコード片で、ファイルの実行ではない
-    } else if (head === "node" && arg === "--test") {
-      return kind === "test_pass";
-    } else if (!isShell && INTERPRETER_VALUE_OPTIONS.has(arg)) {
-      i += 1;
-    } else if (!arg.startsWith("-")) {
-      return matchesKeyword(arg, kind);
-    }
+function inactivePackage(head: string, argv: string[]): boolean {
+  const index = ["npm", "pnpm", "yarn", "bun"].includes(head) ? optionIndex(argv, PACKAGE_MANAGER_OPTIONS, 1) : 1;
+  const sub = argv[index] ?? "";
+  if (PACKAGE_INACTIVE.get(head === "pip3" ? "pip" : head)?.has(sub)) return true;
+  if (head === "cargo" && sub === "install") return !argv.slice(2).some((arg) => optionName(arg) === "--path");
+  if (head === "go" && sub === "install") {
+    const targets = argv.slice(2);
+    if (targets.length && targets.every((arg) => /^[^.-][^@]*@[^@]+$/.test(arg))) return true;
+    return false;
   }
   return false;
 }
 
-/**
- * 1 つの単純コマンドが検査らしいか。キーワードは「実行されるもの」の位置だけで照合する。
- * 引数のパスまで見ると、`test/` のある repo ではほとんどのコマンドが当たり、虚偽の報告が unknown に緩む。
- * 表示・検索系の語は、それ自体がキーワードでも runner でもないので、この規則だけで外れる
- * （例外は組み込みの `test`）。
- */
-function isCheckLikeInvocation(tokens: string[], quoted: string[], kind: CheckKind, depth: number): boolean {
-  if (tokens.some((t) => INFO_OPTIONS.has(t))) return false;
+const PYTHON_MODULES = words("json sys os re pathlib datetime collections itertools math hashlib base64 csv glob shutil tomllib yaml urllib textwrap time statistics typing");
+const NODE_MODULES = words("fs path os url util crypto");
+const CODE_MARKERS = /\b(?:assert|should|subprocess|popen|child_process|exec|spawn|system|runpy|execfile|__import__)\b|\bexpect\s*\(|\.(?:equal|strictEqual|deepEqual)\b|\.ok\s*\(/;
 
-  let i = 0;
-  while (i < tokens.length) {
-    const token = tokens[i]!;
-    if (/^[A-Za-z_]\w*=/.test(token)) {
-      i += 1; // `env` や `sudo` の後ろの代入
+function inactiveInterpreter(segment: ShellSegment, input: ShellWord[], kind: CheckKind): boolean {
+  const head = basename(input[0]?.value ?? "");
+  const python = isPython(head);
+  if (!python && !["node", "ruby", "perl"].includes(head)) return false;
+  const flagIndex = head === "perl" && /^-[pin]+$/.test(input[1]?.value ?? "") ? 2 : 1;
+  const flag = input[flagIndex]?.value;
+  const inline = python ? flag === "-c" : head === "node" ? ["-e", "-p", "--eval", "--print"].includes(flag ?? "") : flag === "-e";
+  const code = inline ? (input[flagIndex + 1]?.dynamic ? undefined : input[flagIndex + 1]?.value)
+    : !flag || (python && flag === "-") ? segment.heredocs.at(-1)?.body : undefined;
+  if (code === undefined) return false;
+
+  const literals = new Map<number, string>();
+  let interpolated = false;
+  const masked = code.replace(/"""[^]*?"""|'''[^]*?'''|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|`(?:\\[^]|[^`\\])*`/g, (literal, offset: number) => {
+    literals.set(offset, literal.slice(1, -1));
+    const formatted = python && /(?:^|[^\w])(?:f|fr|rf)$/i.test(code.slice(Math.max(0, offset - 3), offset)) && literal.includes("{");
+    const template = literal.startsWith("`") && literal.includes("${");
+    interpolated ||= formatted || template;
+    return "@" + " ".repeat(literal.length - 1);
+  });
+  if (interpolated || /['"`]/.test(masked) || CODE_MARKERS.test(masked)) return false;
+  if (masked.match(/[A-Za-z_]\w*/g)?.some((token) => isKeyword(token, kind))) return false;
+
+  if (python) {
+    for (const match of masked.matchAll(/\b(from|import)\s+([\w.][\w., \t]*)/g)) {
+      if (match[1] === "from") {
+        if (!PYTHON_MODULES.has(match[2]!.split(/[.\s]/, 1)[0]!)) return false;
+      } else {
+        const before = masked.slice(Math.max(0, match.index - 128), match.index);
+        if (/\bfrom\s+[\w.]+\s+$/.test(before)) continue;
+        for (const target of match[2]!.split(",")) if (!PYTHON_MODULES.has(target.trim().split(/[.\s]/, 1)[0]!)) return false;
+      }
+    }
+  }
+  if (head === "node") {
+    for (const match of masked.matchAll(/\b(?:require\s*\(|import\s*\(|from\b|import(?=\s+@))\s*/g)) {
+      const start = match.index + match[0].length;
+      const literal = literals.get(start);
+      if (!literal || !(NODE_MODULES.has(literal.replace(/^node:/, "")) || /^\.\.?\/[^\n]+\.json$/.test(literal))) return false;
+      if (match[0].includes("(") && !/^\s*\)/.test(masked.slice(start + literal.length + 2))) return false;
+    }
+    if (/\bimport\b/.test(masked) && !/\b(?:from|import)\s*@|\bimport\s*\(/.test(masked)) return false;
+  }
+  return true;
+}
+
+interface CheckScan {
+  checkLike: boolean;
+  nestedCheck: boolean;
+}
+
+function inspectChecks(input: ShellInput, kind: CheckKind, depth: number, patterns: ReturnType<typeof ensurePatterns>): CheckScan {
+  if (depth > MAX_SHELL_DEPTH) return { checkLike: true, nestedCheck: false };
+  let checkLike = input.unreadable;
+  let nestedCheck = false;
+  const cls = CHECK_CLASS[kind];
+
+  for (const [index, segment] of input.segments.entries()) {
+    const args = segment.words.slice(prefixEnd(segment.words, true));
+    const argv = args.map((word) => word.value);
+    const executable = argv[0] ?? "";
+    const base = basename(executable);
+    const systemPath = ["/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/"].includes(executable.slice(0, executable.length - base.length));
+    const head = systemPath ? base : executable;
+    const sub = argv[1];
+    const delegate = delegatedCode(segment, input.segments[index - 1], args);
+    const nested = segment.nested.map((body) => inspectChecks(body, kind, depth + 1, patterns));
+    const delegated = delegate?.code !== undefined
+      ? inspectChecks(scanShell(delegate.code, depth + 1), kind, depth + 1, patterns)
+      : undefined;
+    const match = matchSegment(segment, patterns);
+    const matchesKind = match.commandClass === cls || match.commandClass === "composite";
+    nestedCheck ||= (depth > 0 && matchesKind) || nested.some((body) => body.nestedCheck) || delegated?.nestedCheck === true;
+
+    // Expansions execute even when the outer command only prints or assigns a value.
+    if (nested.some((body) => body.checkLike)) {
+      checkLike = true;
       continue;
     }
-    const head = basename(token);
-    const wrapperOptions = WRAPPERS.get(head);
-    if (wrapperOptions) {
-      if (head === "command" && tokens[i + 1] === "-v") return false; // 存在確認だけで、実行はしない
-      i = nextOperand(tokens, i + 1, wrapperOptions);
-      if (head === "timeout") i += 1; // 制限時間
+
+    // R6(a), (b)
+    if (!head || segment.header || HEADINGS.has(head) || (argv.length === 1 && SYNTAX_ONLY.has(head))) continue;
+    if (delegate?.transparent) {
+      checkLike ||= delegate.dynamic === true || !delegated || delegated.checkLike;
+      continue;
+    }
+    if (INACTIVE.has(head)) continue;
+    if (head === "git" && GIT_INACTIVE.has(gitSubcommand(argv) ?? "")) continue;
+    if (head === "gh" && !["run", "workflow", "extension"].includes(sub ?? "") && !(sub === "pr" && argv[2] === "checks")) continue;
+    if (head === "brew" && BREW_INACTIVE.has(sub ?? "")) continue;
+    if (["docker", "podman", "kubectl"].includes(head) && CONTAINER_INACTIVE.has(sub ?? "")) continue;
+    if (head === "command" && /^-[vV]$/.test(sub ?? "")) continue;
+
+    const invocation = match.invocation;
+    if (invocation.environments?.has(cls) && cls !== "test") {
+      checkLike = true;
       continue;
     }
 
-    if (COMPOUND_HEADS.has(token) || /^(?:\/(?:usr\/)?bin\/)?test$/.test(token)) return false;
-    if ((head === "ruff" || head === "biome") && tokens[nextOperand(tokens, i + 1)] === "format") return false;
-    if (matchesKeyword(head, kind)) return true;
-    // `$py -m unittest` のように変数で受けた runner は、インタプリタとして読む。
-    if (INTERPRETER_RE.test(head) || /^\$[^/]*$/.test(token)) {
-      return isCheckLikeInterpreterCall(head, tokens.slice(i + 1), quoted, kind, depth);
-    }
+    // R6(c), (c'), (d)
+    if (match.commandClass && !matchesKind && !match.operands.some((word) =>
+      !word.value.startsWith("-") && !/[/.]/.test(word.value) && word.value.split(/[-_:]/).some((part) => isKeyword(part, kind)),
+    )) continue;
+    if (matchesKind && depth === 0) continue;
+    if (invocation.stops || invocation.blocked === cls || (invocation.environments && !invocation.environments.has(cls))) continue;
 
-    const packageCommands = RUNNERS.get(head);
-    if (!packageCommands) return false;
-    const valueOptions = [RUNNER_VALUE_OPTIONS, RUNNER_EXTRA_VALUE_OPTIONS.get(head) ?? NO_OPTIONS];
-    let first = nextOperand(tokens, i + 1, ...valueOptions);
-    if (head === "yarn" && tokens[first] === "workspace") first = nextOperand(tokens, first + 2, ...valueOptions);
-    if (first >= tokens.length || packageCommands.has(tokens[first]!)) return false;
-    const second = nextOperand(tokens, first + 1, ...valueOptions);
-    if (matchesKeyword(tokens[first], kind) || matchesKeyword(tokens[second], kind)) return true;
-    if (!EXEC_SUBCOMMANDS.get(head)?.has(tokens[first]!)) return false;
-    i = second;
+    // R6(e), (f)
+    if (inactivePackage(head, argv) || inactiveInterpreter(segment, args, kind)) continue;
+    checkLike = true;
   }
-  return false;
+  return { checkLike, nestedCheck };
 }
 
-/** 代入の右辺が `$(...)` かバッククォートなら、その中身を判定する（`out=$(npm test 2>&1)`）。 */
-function isCheckLikeSubstitution(value: string, quoted: string[], kind: CheckKind, depth: number): boolean {
-  const masked = /^\0(\d+)\0$/.exec(value);
-  const source = masked ? quoted[Number(masked[1])]! : value;
-  let body: string;
-  if (source.startsWith("$(") && !source.startsWith("$((")) body = source.slice(2, source.endsWith(")") ? -1 : undefined);
-  else if (source.startsWith("`")) body = source.slice(1, source.endsWith("`") ? -1 : undefined);
-  else return false;
-  // 引用符の中にあった文字列は、まだ前処理を通っていない。
-  return masked ? isCheckLikeAt(body, kind, depth + 1) : isCheckLikeMasked(body, quoted, kind, depth + 1);
-}
-
-function isCheckLikeSegment(segment: string, openParens: number, quoted: string[], kind: CheckKind, depth: number): boolean {
-  let pos = 0;
-  for (;;) {
-    const reserved = /(?:(?:do|then|else|elif|if|while|until|!|\{)(?=\s|$)|\()/y;
-    reserved.lastIndex = pos;
-    if (reserved.test(segment)) {
-      pos = skipSpaces(segment, reserved.lastIndex);
-      continue;
-    }
-    const assignment = /[A-Za-z_]\w*=/y;
-    assignment.lastIndex = pos;
-    if (!assignment.test(segment)) break;
-    const end = skipShellWord(segment, assignment.lastIndex);
-    if (isCheckLikeSubstitution(segment.slice(assignment.lastIndex, end), quoted, kind, depth)) return true;
-    pos = skipSpaces(segment, end);
-  }
-
-  const body = stripClosingParens(segment.slice(pos), openParens + countOf(segment.slice(0, pos), "("));
-  const command = body.replace(/^[^\s()]*\)/, ""); // `case` の見出し（`test) ...`）は実行ではない
-  const tokens = command.split(/\s+/).filter((t) => t.length > 0);
-  // `X=\`cd web && ./test.sh\`` を分割した後半には、閉じるバッククォートが残る。
-  const last = tokens.length - 1;
-  if (last >= 0 && tokens[last]!.endsWith("`")) tokens[last] = tokens[last]!.slice(0, -1);
-  return isCheckLikeInvocation(tokens, quoted, kind, depth);
-}
-
-function isCheckLikeMasked(text: string, quoted: string[], kind: CheckKind, depth: number): boolean {
-  if (depth > MAX_NESTING) return false;
-  let openParens = 0;
-  for (const segment of splitSegments(text)) {
-    if (isCheckLikeSegment(segment, openParens, quoted, kind, depth)) return true;
-    openParens = parensAfter(segment, openParens);
-  }
-  return false;
-}
-
-function isCheckLikeAt(command: string, kind: CheckKind, depth: number): boolean {
-  // 行の継続を先につなぐ。`git add \` の次の行にあるパスを、コマンドの先頭と取り違えないため。
-  const joined = command.replaceAll("\\\n", " ");
-  const { text, quoted } = maskQuotesAndComments(stripHeredocBodies(joined));
-  return isCheckLikeMasked(stripRedirects(text), quoted, kind, depth);
-}
-
-/**
- * R6: command が「kind の検査らしい」かを文字列だけで判定する。辞書に無い runner や
- * 自作スクリプトの実行を見分けるためのもので、検査に成功した証拠には使わない。
- */
+/** R6: an opaque execution is uncertainty, never positive evidence. */
 export function isCheckLike(command: string, kind: CheckKind): boolean {
-  return isCheckLikeAt(command, kind, 0);
+  return inspectChecks(scanShell(command), kind, 0, ensurePatterns(DEFAULT_FIXTURE_PATH)).checkLike;
 }
 
-/**
- * beforeSeq より前にある「kind の検査らしい未分類コマンド」を seq の昇順で返す。
- * cwd は問わない。分類済みで suppressed（`npm test || true`）のものは数えない（R7）。
- */
-export function findUnrecognizedCheckCommands(events: readonly Event[], kind: CheckKind, beforeSeq: number): Event[] {
-  return events
-    .filter(
-      (e) =>
-        e.type === "command" &&
-        e.command_class === undefined &&
-        e.seq < beforeSeq &&
-        e.redacted_input !== undefined &&
-        isCheckLike(e.redacted_input, kind),
-    )
-    .sort((a, b) => a.seq - b.seq);
+/** R26: identifies recognizable reruns inside an invocation, without attributing its outcome. */
+export function containsNestedCheck(command: string, kind: CheckKind): boolean {
+  return inspectChecks(scanShell(command), kind, 0, ensurePatterns(DEFAULT_FIXTURE_PATH)).nestedCheck;
 }

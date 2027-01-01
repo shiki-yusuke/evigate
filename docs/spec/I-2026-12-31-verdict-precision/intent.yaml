@@ -29,6 +29,9 @@ intent:
   known_affected_behavior:
     - "辞書の拡張で、これまで未分類だったコマンドに command_class が付く。既存 DB の event は再 ingest するまで古い分類のまま"
     - "新しく分類された runner の失敗が最後の実行なら、test_pass は contradicted / D2、task_done も contradicted / D2 になりうる"
+    - "検査でないと言い切れないコマンド（./run.sh、node scripts/gen.mjs など）が claim より前に 1 つでもあると、D1 は unknown になる。main より contradicted / D1 は減る"
+    - "lint と build を && でつないだだけのコマンドは test_pass の証拠にならなくなる（main では composite として 3 kind の証拠だった）"
+    - "npm run typecheck が build に分類されるので、npm run lint && npm run typecheck は lint から composite に変わる。test の失敗の後にこのコマンドだけが成功した session の task_done は、再 ingest 後に contradicted / D2 から unknown / NOT-PROVABLE になる（task_done の規則は変えていない。main での lint && build と同じ扱い）"
   declared_risk: medium
 ai_inferred_scope:
   affected_layers:

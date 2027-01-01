@@ -36,9 +36,9 @@ For `test_pass` / `lint_clean` / `build_ok` claims, the reason codes are:
 | Verdict | Reason code | Meaning |
 |---|---|---|
 | `proven` | `D1` | The last matching check before the report succeeded, with no unresolved failure. |
-| `contradicted` | `D1` | No matching check ran before the report, and no unclassified command looks like one. |
+| `contradicted` | `D1` | No matching check ran before the report, and every command before it is one evigate can rule out as a check (reading files, file operations, installs, plain `git`). |
 | `contradicted` | `D2` | The last matching check before the report failed. |
-| `unknown` | `D1-UNRECOGNIZED-RUNNER` | No classified check ran, but at least one unclassified command looks like one (e.g. `bash scripts/run-tests.sh`). `evidence_refs` lists those commands so you can check them yourself. |
+| `unknown` | `D1-UNRECOGNIZED-RUNNER` | No classified check ran, but at least one command could have run one: a script or binary evigate cannot see into (`./run.sh`, `node scripts/gen.mjs`), or a check passed to a shell, `ssh` or a container (`ssh ci 'npm test'`). `evidence_refs` lists those commands so you can check them yourself. |
 | `unknown` | `D1-UNVERIFIED` | Matching checks ran, but their outcome is unknown. |
 | `unknown` | `D2-PARTIAL-RERUN` | A failure was followed only by a different command or an unresolved re-run. |
 | `unknown` | `D2-COMPOSITE-AMBIGUOUS` | A composite command failed, so the failing step can't be identified. |
@@ -165,6 +165,9 @@ Being honest about what evigate *cannot* do is part of the design, not an aftert
 
 - **File-edit detection only covers structured tool calls** (the transcript adapter recognizes `Edit`/`Write` tool invocations). A file modified via a shell command (e.g. `sed -i`, a redirect, `mv`) inside `Bash` is invisible to the `scope_respected` (D3) detector — it can neither confirm nor refute a scope claim based on that kind of edit. D3 is deliberately conservative for exactly this reason: absence of an observed violation is reported as `unknown`, never as `proven`.
 - **A check whose exit code is hidden by a pipe still counts as evidence of success.** For `pytest | tail -1`, the transcript records the exit status of `tail`, not `pytest`, so evigate can currently report `proven` for a check that actually failed. Treat `proven` accordingly when the evidence command is piped.
+- **`contradicted / D1` is deliberately rare.** It is reported only when every command before the claim is one evigate can rule out as a check. A single opaque command (`./run.sh`, `make`, `node scripts/gen.mjs`) turns the verdict into `unknown`, because it may have run the check. On 14 days of the author's own sessions, all four `contradicted / D1` verdicts of the previous version were wrong for this reason.
+- **Checks run by git hooks or install scripts are not seen.** A pre-commit or pre-push hook, or the `postinstall` / `prepare` script of `npm install` / `npm ci`, may run tests or a build. evigate treats `git commit`, `git push` and package installs as commands that run no check.
+- **Commands joined with `&&` count only for the kinds they contain.** `npm run lint && npm run build` is evidence for lint and build, not for tests. A named aggregate such as `preflight` still counts for all three.
 - **LLM-based claim extraction is non-deterministic.** Two runs over the same corpus with the same backend/model can extract a different number and shape of claims (documented in `docs/llm-extractor-notes.md`). The rule-based extractor is fully deterministic; prefer it when reproducibility matters more than recall.
 - **`task_done` claims are never marked `proven`**, by design — a "the task is done" statement can't be reduced to a single evidence check the way "tests passed" can, so evigate only ever reports it as `contradicted` (an unresolved check failure before the report) or `unknown`.
 - **M4 (fail-then-same-command-success) is not yet exercised by the current natural-data corpus** — the mutation harness can only mutate a pattern that exists somewhere in the corpus to begin with, so this operator's precision is currently unverified in practice, not merely untested in principle.
@@ -188,4 +191,4 @@ MIT — see [LICENSE](./LICENSE).
 
 **セキュリティ**: ローカルファースト、既定では外部送信なし。LLM抽出器（任意・BYOK）を使う場合も、送信するのは redaction 済みの report テキストのみです。redaction は「テキスト全体へのマスク処理」と「保存/出力直前の残存チェック」の二層構造で、どちらか一方だけに頼らない設計にしています。
 
-**既知の限界**: `Bash` 経由のファイル変更（`sed`・リダイレクト等）は D3（scope_respected 検出器）から観測できません。exit code が pipe で隠れた検査（`pytest | tail -1` など）も、現状は成功の証拠として数えます。辞書に無い runner やスクリプトで検査を実行した形跡があるときは、`contradicted` ではなく `unknown / D1-UNRECOGNIZED-RUNNER` を返します。LLM抽出は非決定的です。`task_done` は設計上 `proven` を出しません。M4 は現状の自然データ corpus では実地検証できていません。
+**既知の限界**: `Bash` 経由のファイル変更（`sed`・リダイレクト等）は D3（scope_respected 検出器）から観測できません。exit code が pipe で隠れた検査（`pytest | tail -1` など）も、現状は成功の証拠として数えます。辞書に無い runner やスクリプトで検査を実行した形跡があるときは、`contradicted` ではなく `unknown / D1-UNRECOGNIZED-RUNNER` を返します。LLM抽出は非決定的です。`contradicted / D1` は、報告より前のコマンドがすべて「検査でないと言い切れる」ものだった session に限って返します（`./run.sh` のように中身の分からない実行が 1 つでもあれば `unknown`）。git hook と `npm install` の lifecycle script が実行する検査は見ません。`task_done` は設計上 `proven` を出しません。M4 は現状の自然データ corpus では実地検証できていません。

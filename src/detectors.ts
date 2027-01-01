@@ -22,7 +22,8 @@
 // - proven 判定も D1 の裏返し（同一検出器の正例）として reason_code="D1" を用いる
 //   （spec は proven の reason_code を明示していないため、D1/D2 の対応関係から採用）。
 
-import { findUnrecognizedCheckCommands } from "./command-classify.js";
+import { checkEvidence, findPartialRerun, findUnrecognizedCheckCommands, isEvidenceAttempt, type CheckEvidence } from "./check-evidence.js";
+import type { CheckKind } from "./command-classify.js";
 import type { Claim, CommandClass, Event, TaskContract, Verdict } from "./schema.js";
 
 declare global {
@@ -64,7 +65,7 @@ interface ScopedEvidence {
  * 単一 cwd に絞り込み済みのイベント列（class フィルタ済み・seq 昇順）を評価する。
  * F1: 失敗は「同一正規化コマンドの成功」または「composite の成功」でのみ解消する。
  */
-function evaluateScopedEvidence(sortedEvents: Event[]): ScopedEvidence {
+function evaluateScopedEvidence(sortedEvents: Event[], checks?: ReadonlyMap<Event, CheckEvidence>): ScopedEvidence {
   const pending = new Map<string, { seq: number; isComposite: boolean }>();
   let lastEvent: Event | undefined;
   const evidenceRefs = sortedEvents.map((e) => e.seq);
@@ -72,14 +73,16 @@ function evaluateScopedEvidence(sortedEvents: Event[]): ScopedEvidence {
   for (const e of sortedEvents) {
     lastEvent = e;
     const status = e.outcome?.status;
-    const isComposite = e.command_class === "composite";
+    const check = checks?.get(e);
+    const isComposite = check?.coversAll ?? (e.command_class === "composite");
+    const command = normalizeCommand(check?.command ?? e.redacted_input);
     if (status === "error") {
-      pending.set(normalizeCommand(e.redacted_input), { seq: e.seq, isComposite });
+      pending.set(command, { seq: e.seq, isComposite });
     } else if (status === "ok") {
       if (isComposite) {
         pending.clear(); // composite 成功は全工程の証拠になる（現状維持）
       } else {
-        pending.delete(normalizeCommand(e.redacted_input));
+        pending.delete(command);
       }
     }
     // status === 'unknown' は解消もしないし、独立した新しい懸念も作らない
@@ -91,7 +94,9 @@ function evaluateScopedEvidence(sortedEvents: Event[]): ScopedEvidence {
 
   if (lastStatus === "error") {
     // 「失敗が最後の実行で、以降に試行が無い」場合のみ確定的な失敗とする。
-    const isComposite = lastEvent.command_class === "composite";
+    const check = checks?.get(lastEvent);
+    if (check?.uncertainExecution) return { status: "partial-rerun", evidenceRefs };
+    const isComposite = check?.ambiguousFailure ?? (lastEvent.command_class === "composite");
     return { status: isComposite ? "clear-failure-composite" : "clear-failure", evidenceRefs };
   }
 
@@ -122,6 +127,10 @@ function scopeEventsForClaim(events: Event[], classes: CommandClass[], beforeSeq
   const relevantAll = events.filter(
     (e) => e.type === "command" && e.command_class !== undefined && classes.includes(e.command_class) && !e.suppressed && e.seq < beforeSeq,
   );
+  return scopeRelevantEvents(relevantAll, claimCwd);
+}
+
+function scopeRelevantEvents(relevantAll: Event[], claimCwd: string | undefined): ScopeResult {
   if (relevantAll.length === 0) return { scoped: undefined, cwdMismatch: false };
 
   if (claimCwd !== undefined) {
@@ -168,8 +177,14 @@ function makeVerdict(claim: Claim, verdict: Verdict["verdict"], reasonCode: stri
 
 /** D1/D2: test_pass・lint_clean・build_ok claim の評価。 */
 function evaluateCheckClaim(claim: Claim, events: Event[]): Verdict {
-  const kind = claim.kind as "test_pass" | "lint_clean" | "build_ok";
-  const { scoped, cwdMismatch } = scopeEventsForClaim(events, CLASS_FOR_KIND[kind], claim.turn!, claim.cwd);
+  const kind = claim.kind as CheckKind;
+  const checks = new Map<Event, CheckEvidence>();
+  for (const event of events) {
+    if (event.type !== "command" || event.seq >= claim.turn!) continue;
+    const evidence = checkEvidence(event, kind);
+    if (isEvidenceAttempt(event, evidence)) checks.set(event, evidence);
+  }
+  const { scoped, cwdMismatch } = scopeRelevantEvents([...checks.keys()], claim.cwd);
 
   if (cwdMismatch) return makeVerdict(claim, "unknown", "D2-UNRELATED-CWD", []);
   if (!scoped) {
@@ -181,12 +196,16 @@ function evaluateCheckClaim(claim: Claim, events: Event[]): Verdict {
     return makeVerdict(claim, "contradicted", "D1", []);
   }
 
-  const evidence = evaluateScopedEvidence(scoped);
+  const evidence = evaluateScopedEvidence(scoped, checks);
   switch (evidence.status) {
     case "clear-success":
       return makeVerdict(claim, "proven", "D1", evidence.evidenceRefs);
-    case "clear-failure":
+    case "clear-failure": {
+      const failedSeq = scoped[scoped.length - 1]!.seq;
+      const rerun = findPartialRerun(events, kind, failedSeq, claim.turn!);
+      if (rerun) return makeVerdict(claim, "unknown", "D2-PARTIAL-RERUN", [failedSeq, rerun.seq]);
       return makeVerdict(claim, "contradicted", "D2", evidence.evidenceRefs);
+    }
     case "clear-failure-composite":
       // F3: composite の失敗はどの工程が落ちたか特定できないため、個別 claim は unknown 止まり。
       return makeVerdict(claim, "unknown", "D2-COMPOSITE-AMBIGUOUS", evidence.evidenceRefs);

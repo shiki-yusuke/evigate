@@ -1,5 +1,5 @@
 {
-  "_comment": "出典: prompts/05-dev-tool-ideas/12-corpus-and-fixtures.md のコマンド分類辞書。各パターンは「コマンドをシェル区切り(&&, ;, 改行, |, ||)で分割したセグメントの先頭」にのみアンカーする（^）。echo/rg/grep/cat/sed 等の引数内の文字列を誤って拾わないようにするため。composite は test+lint+build の複合として扱う。bun/bunx は実コーパスで多用されるため npm/pnpm/yarn/npx と並記した（2026-07-10 レビュー修正時、および Week 2 の実データ検証で bunx 抜けを追加発見・修正）。2026-12-31: Python/Go/Rust/JVM 等の runner を追記（未分類のままだと実行済みの検査が「証拠なし」になり contradicted/D1 と誤判定されるため）。先頭の環境変数代入・env・time・command と npx の --yes/-y は照合前に剥がすので、パターンには書かない。この版で足したパターンの終端は (?=[\\s:]|$) にそろえる（\\b だと make test-deps や tox.ini に一致する）。",
+  "_comment": "出典: prompts/05-dev-tool-ideas/12-corpus-and-fixtures.md のコマンド分類辞書。各パターンは「コマンドをシェル区切り(&&, ;, 改行, |, ||)で分割したセグメントの先頭」にのみアンカーする（^）。echo/rg/grep/cat/sed 等の引数内の文字列を誤って拾わないようにするため。composite は test+lint+build の複合として扱う。bun/bunx は実コーパスで多用されるため npm/pnpm/yarn/npx と並記した（2026-07-10 レビュー修正時、および Week 2 の実データ検証で bunx 抜けを追加発見・修正）。2026-12-31: Python/Go/Rust/JVM 等の runner を追記（未分類のままだと実行済みの検査が「証拠なし」になり contradicted/D1 と誤判定されるため）。先頭の環境変数代入・env・time・command、npx の --yes/-y、mvn の先頭オプションは照合前に剥がすので、パターンには書かない。この版で足したパターンの終端は空白・リダイレクト・シェル区切りも受ける（\\b だと make test-deps や tox.ini に一致する）。",
   "test": [
     "^(npx\\s+)?vitest\\b",
     "^(npx\\s+)?jest\\b",

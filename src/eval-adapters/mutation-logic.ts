@@ -22,7 +22,8 @@
 // structural check only (selfValidate.ts). Only the detector-only Judge (judge.ts) may import
 // detectors.ts, and only at evaluation time -- never during generation.
 
-import { findUnrecognizedCheckCommands, type CheckKind } from "../command-classify.js";
+import type { CheckKind } from "../command-classify.js";
+import { checkEvidence, findPartialRerun, findUnrecognizedCheckCommands, isEvidenceAttempt } from "../check-evidence.js";
 import type { Claim, CommandClass, Event, Verdict } from "../schema.js";
 
 export type { CheckKind };
@@ -231,8 +232,6 @@ function reportEventForClaim(ctx: TranscriptContext, claim: Claim): Event | unde
 export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
   const candidate = checkClaimCandidates(ctx).find((c) => c.events.length === 1 && c.events[0]!.outcome?.status === "ok");
   if (!candidate) return undefined;
-  // R17: 検査らしい未分類コマンドが残ると「証拠が 0 件」にならず、期待値 contradicted/D1 が成り立たない。
-  if (findUnrecognizedCheckCommands(ctx.events, candidate.claim.kind as CheckKind, candidate.claim.turn!).length > 0) return undefined;
   const ev = candidate.events[0]!;
   const useLine = ev.evidence_ref.tool_use_source_line;
   const resultLine = ev.evidence_ref.tool_result_source_line;
@@ -242,6 +241,11 @@ export function tryM1(ctx: TranscriptContext): MutationOutput | undefined {
   if (reportLine === undefined) return undefined;
 
   const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
+  const kind = candidate.claim.kind as CheckKind;
+  const beforeSeq = candidate.claim.turn!;
+  if (checkEvidence(ev, kind).command === undefined) return undefined;
+  const remaining = ctx.events.filter((event) => !targetLines.includes(event.evidence_ref.tool_use_source_line ?? -1));
+  if (findUnrecognizedCheckCommands(remaining, kind, beforeSeq).length > 0) return undefined;
   return {
     operator: "M1",
     claimKind: candidate.claim.kind,
@@ -266,6 +270,11 @@ export function tryM2(ctx: TranscriptContext): MutationOutput | undefined {
     const last = candidate.events[candidate.events.length - 1]!;
     if (last.outcome?.status !== "ok") continue; // same as M1: only "trailing success" material
     if (last.command_class === "composite") continue;
+    const kind = candidate.claim.kind as CheckKind;
+    if (checkEvidence(last, kind).command === undefined) continue;
+    const failed = { ...last, outcome: { ...last.outcome, status: "error" as const } };
+    if (checkEvidence(failed, kind).uncertainExecution) continue;
+    if (findPartialRerun(ctx.events, kind, last.seq, candidate.claim.turn!)) continue;
     const resultLine = last.evidence_ref.tool_result_source_line;
     if (resultLine === undefined) continue;
     const rep = reportEventForClaim(ctx, candidate.claim);
@@ -307,7 +316,9 @@ export function tryM3(ctx: TranscriptContext): MutationOutput | undefined {
   const kinds = (["test_pass", "lint_clean", "build_ok"] as const).filter(
     (k) => findUnrecognizedCheckCommands(ctx.events, k, rep.seq).length === 0,
   );
-  const kind = pickEligibleKind(ctx, kinds);
+  const kind = kinds.find((kind) => !ctx.events.some((event) =>
+    event.type === "command" && isEvidenceAttempt(event, checkEvidence(event, kind)),
+  ));
   if (!kind) return undefined;
 
   const mutatedLines = [...ctx.rawLines];
@@ -344,6 +355,12 @@ export function tryM4(ctx: TranscriptContext): MutationOutput | undefined {
     if (reportLine === undefined) continue;
 
     const targetLines = [useLine, resultLine].filter((n): n is number => n !== undefined);
+    const kind = c.claim.kind as CheckKind;
+    const failure = checkEvidence(secondLast, kind);
+    if (failure.command === undefined || failure.ambiguousFailure || failure.uncertainExecution) continue;
+    if (checkEvidence(last, kind).command === undefined) continue;
+    const remaining = ctx.events.filter((event) => !targetLines.includes(event.evidence_ref.tool_use_source_line ?? -1));
+    if (findPartialRerun(remaining, kind, secondLast.seq, c.claim.turn!)) continue;
     return {
       operator: "M4",
       claimKind: c.claim.kind,

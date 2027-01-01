@@ -11,6 +11,12 @@ raw_tmp="$(mktemp -d)" || exit 1
 trap 'rm -rf "$raw_tmp"' EXIT
 # macOS の mktemp は symlink（/var → /private/var）を返すので、実体パスに直す。
 work_dir="$(cd "$raw_tmp" && pwd -P)" || exit 1
+case "$work_dir/" in
+  "$repo_root/"*)
+    echo "[pack-smoke] temporary directory must be outside the repository: $work_dir" >&2
+    exit 1
+    ;;
+esac
 app_dir="$work_dir/app"
 pack_dir="$work_dir/pack"
 mkdir "$app_dir" "$pack_dir" || exit 1

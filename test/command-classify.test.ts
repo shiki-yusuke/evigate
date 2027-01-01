@@ -168,6 +168,11 @@ describe("R2/R3: 先頭の剥がし（TEST-09）", () => {
 
 describe("R6: isCheckLike（TEST-08, TEST-13）", () => {
   it.each([
+    "node build.mjs latest.txt",
+    "node contest.mjs",
+    "node scripts/generate.mjs",
+    'node -e "a; test; b"',
+    "MODE=test ./run.sh",
     "for py in python3.12 python3.13; do $py -m unittest discover; done",
     "do $py -m unittest discover",
     "if ./scripts/check.sh",
@@ -191,8 +196,6 @@ describe("R6: isCheckLike（TEST-08, TEST-13）", () => {
     "cat test/x",
     "/bin/cat test/x",
     "CI=1 cat test/x",
-    "node build.mjs latest.txt",
-    "node contest.mjs",
     "# check the output",
     "ls src # test",
     "ls src # a; ./test.sh",
@@ -212,7 +215,6 @@ describe("R6: isCheckLike（TEST-08, TEST-13）", () => {
     "case $1 in\ntest)\npwd\nesac",
     "MODE=test",
     'MODE="test" OTHER=check',
-    "node scripts/generate.mjs",
     'echo "npm test"',
     "cat > t.md <<'EOF'\nrun the test suite\nEOF",
     "cat > t.md <<-EOF\n\trun the test suite\n\tEOF",
@@ -220,17 +222,15 @@ describe("R6: isCheckLike（TEST-08, TEST-13）", () => {
     "git commit -m \"$(cat <<'EOF'\nfix: don't break\nrun test now\nEOF\n)\"",
     'git commit -m "fix test"',
     "node -e \"console.log('test')\"",
-    'node -e "a; test; b"', // 引用符の中の区切り文字で分割しない
     "bash -c 'cat test/x'",
     "",
-    "MODE=test ./run.sh", // 代入の値は実行されるものではない
   ])("test_pass の検査らしくない: %s", (command) => expect(isCheckLike(command, "test_pass")).toBe(false));
 
-  it("キーワードは kind ごとに分かれ、check などの総称だけが 3 種に共通する", () => {
+  it("中身の分からないコマンドは kind を問わず検査らしい", () => {
     expect(isCheckLike('bash -c "cd web && lint-staged"', "lint_clean")).toBe(true);
-    expect(isCheckLike('bash -c "cd web && lint-staged"', "test_pass")).toBe(false);
+    expect(isCheckLike('bash -c "cd web && lint-staged"', "test_pass")).toBe(true);
     expect(isCheckLike("./scripts/build.sh", "build_ok")).toBe(true);
-    expect(isCheckLike("./scripts/build.sh", "lint_clean")).toBe(false);
+    expect(isCheckLike("./scripts/build.sh", "lint_clean")).toBe(true);
     for (const kind of ["test_pass", "lint_clean", "build_ok"] as const) expect(isCheckLike("./scripts/check.sh", kind)).toBe(true);
   });
 });
@@ -284,32 +284,30 @@ describe("R19 / R20: 検査を実行しない呼び出しと、名前が続く�
   ])("test: %s", (command) => expect(cls(command)).toBe("test"));
 });
 
-describe("R6: キーワードは実行されるものの位置だけで見る（TEST-16）", () => {
+describe("R6: 旧 TEST-16 の境界例", () => {
   const KINDS = ["test_pass", "lint_clean", "build_ok"] as const;
 
   it.each([
     // spec の表
-    "test -f package.json && echo yes", "[ -f test/x ]", "node scripts/gen.mjs > test.log", "npx prettier --write src/foo.test.ts",
-    "jq . test/fixtures/a.json", "sort tests.txt", "NODE_ENV=test node server.js", "npm view vitest version", "pip show pytest",
+    "test -f package.json && echo yes", "[ -f test/x ]",
+    "jq . test/fixtures/a.json", "sort tests.txt", "npm view vitest version", "pip show pytest",
     "du -sh build", "tar czf build.tgz build/", "gh issue list --label test", "ruff --version",
     // 独立レビュー H3 の残り
-    "test -d node_modules", "[[ -d tests ]] && ls", 'test -n "$CI"', "npx prettier --check .", "awk '{print $1}' tests/data.csv",
+    "test -d node_modules", "[[ -d tests ]] && ls", 'test -n "$CI"', "awk '{print $1}' tests/data.csv",
     "tree test", "stat tests/x", "basename tests/x", "tee test.log", "sqlite3 test.db .tables", "psql -d app_test",
-    "perl -pi -e 's/a/b/' test/x.ts", "pkill -f vitest", "printenv TEST", "python3 -m venv .venv-test",
-    "node scripts/generate.mjs --out tests/fixtures/a.json", "npx tsx src/cli.ts ingest test/fixtures/a.jsonl",
-    "evigate audit session-test", "docker compose up -d test-db", "npm ls vitest", "npm pkg get scripts.test", "npm run format:check",
-    "black --check .", "cargo fmt --check", "sha256sum --check sums.txt", "pip check", "node --check a.js", "ruff format .",
+    "perl -pi -e 's/a/b/' test/x.ts", "pkill -f vitest", "printenv TEST",
+    "npm ls vitest", "npm pkg get scripts.test",
+    "sha256sum --check sums.txt", "pip check",
     "unzip build.zip", "date > build/stamp", ": > build.log",
     // 同じ規則の境界
-    "./gen.sh &> test.log", "./gen.sh 2>build/err 1>>test.log", "git add \\\n  src/a.test.ts", "sudo cat tests/x",
-    "timeout 5 ls tests", "npm --prefix web install vitest", "out=$(cat tests/x)", "N=$((test + 1))", "uv run cat tests/x",
-    "docker build --help",
+    "git add \\\n  src/a.test.ts", "sudo cat tests/x",
+    "timeout 5 ls tests", "npm --prefix web install vitest", "out=$(cat tests/x)", "N=$((test + 1))",
   ])("どの検査らしくもない: %s", (command) => {
     for (const kind of KINDS) expect(isCheckLike(command, kind)).toBe(false);
   });
 
   it.each([
-    // spec の表（`docker build .` は下の build_ok）
+    // spec の表（`docker build .` は下で検査する）
     'out=$(npm test 2>&1); echo "$out" | tail -5', "bash -ec 'npm test'", "make ci", "npm run preflight", "./scripts/run-tests.sh",
     "python3 runtests.py",
     // 変数への取り込みと shell の -c
@@ -324,16 +322,44 @@ describe("R6: キーワードは実行されるものの位置だけで見る（
     // インタプリタとスクリプト
     '"$ROOT/scripts/run-tests.sh" --all', "source ./scripts/test.sh", ". ./scripts/test.sh", "./test", "node --import tsx --test",
     "node --import tsx test/run.ts", "python -m coverage run -m pytest", ".venv/bin/python -m doctest_e2e.test",
-    "case $1 in\nunit) npm run test:unit;;\nesac",
   ])("test_pass の検査らしい: %s", (command) => expect(isCheckLike(command, "test_pass")).toBe(true));
 
+  it("case の本体の分類は最上位の証拠として扱う", () => {
+    const command = "case $1 in\nunit) npm run test:unit;;\nesac";
+    expect(cls(command)).toBe("test");
+    expect(isCheckLike(command, "test_pass")).toBe(false);
+  });
+
   it.each([
-    ["docker build .", "build_ok"],
-    ["npx -p typescript tsc", "build_ok"],
-    ["python -m build", "build_ok"],
-    ["npx stylelint .", "lint_clean"],
+    "node scripts/gen.mjs > test.log",
+    "npx prettier --write src/foo.test.ts",
+    "NODE_ENV=test node server.js",
+    "npx prettier --check .",
+    "python3 -m venv .venv-test",
+    "node scripts/generate.mjs --out tests/fixtures/a.json",
+    "npx tsx src/cli.ts ingest test/fixtures/a.jsonl",
+    "evigate audit session-test",
+    "docker compose up -d test-db",
+    "npm run format:check",
+    "black --check .",
+    "cargo fmt --check",
+    "node --check a.js",
+    "ruff format .",
+    "./gen.sh &> test.log",
+    "./gen.sh 2>build/err 1>>test.log",
+    "uv run cat tests/x",
+    "docker build --help",
+    "docker build .",
+    "npx -p typescript tsc",
+    "python -m build",
+    "npx stylelint .",
+    "bundle exec rubocop",
+  ])("どの kind でも検査らしい: %s", (command) => {
+    for (const kind of KINDS) expect(isCheckLike(command, kind)).toBe(true);
+  });
+
+  it.each([
     ["git ls-files '*.sh' | xargs shellcheck", "lint_clean"],
-    ["bundle exec rubocop", "lint_clean"],
   ] as const)("%s は %s だけの検査らしい", (command, expected) => {
     for (const kind of KINDS) expect(isCheckLike(command, kind)).toBe(kind === expected);
   });

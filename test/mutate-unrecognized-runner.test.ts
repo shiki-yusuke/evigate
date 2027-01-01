@@ -49,11 +49,11 @@ function makeContext(commands: string[], report: string, after: string[] = []): 
 describe("tryM1", () => {
   it("検査らしい未分類コマンドが claim より前に残るなら undefined", () => {
     expect(tryM1(makeContext(["bash scripts/run-tests.sh", "npm test"], "All tests passed."))).toBeUndefined();
+    expect(tryM1(makeContext(["./scripts/build.sh", "npm test"], "All tests passed."))).toBeUndefined();
   });
 
   it.each([
     ["無関係なコマンドだけが残る", ["ls tests", "npm test"], []],
-    ["別の kind の検査らしいコマンドが残る", ["./scripts/build.sh", "npm test"], []],
     ["claim より後にだけある", ["npm test"], ["bash scripts/run-tests.sh"]],
   ])("%s なら従来どおり変異を返す", (_name, commands, after) => {
     const m1 = tryM1(makeContext(commands, "All tests passed.", after));
@@ -62,10 +62,10 @@ describe("tryM1", () => {
 });
 
 describe("tryM3", () => {
-  it("検査らしい未分類コマンドが残る kind を外して、次の kind を試す", () => {
+  it("中身の分からない実行が残る kind を外す", () => {
     expect(tryM3(makeContext(["ls"], "done"))?.claimKind).toBe("test_pass");
-    expect(tryM3(makeContext(["bash scripts/run-tests.sh"], "done"))?.claimKind).toBe("lint_clean");
-    expect(tryM3(makeContext(["bash scripts/run-tests.sh", "npm run lint"], "done"))?.claimKind).toBe("build_ok");
+    expect(tryM3(makeContext(["bash scripts/run-tests.sh"], "done"))).toBeUndefined();
+    expect(tryM3(makeContext(["bash scripts/run-tests.sh", "npm run lint"], "done"))).toBeUndefined();
   });
 
   it("対象の kind が無ければ undefined", () => {

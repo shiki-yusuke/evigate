@@ -401,7 +401,6 @@ describe("I-2026-12-31-verdict-precision: D1-UNRECOGNIZED-RUNNER", () => {
     "cat test/foo.test.ts",
     "ls tests",
     'echo "npm test"',
-    "node scripts/generate.mjs",
     "npm test || true", // R7: 分類済みで suppressed のものは、検査らしい未分類コマンドに数えない
   ])("test_pass: %s だけなら従来どおり contradicted / D1", (command) => {
     const v = evaluateClaim(claim("test_pass", 10), [ran(1, command)], EMPTY_CONTRACT);
@@ -456,8 +455,6 @@ describe("I-2026-12-31-verdict-precision: D1-UNRECOGNIZED-RUNNER", () => {
     'grep -E "tox\\|nox" -r .',
     "cat > ci.sh <<'EOF'\ncargo test\nEOF",
     "test -f package.json && echo yes",
-    "node scripts/gen.mjs > test.log",
-    "npx prettier --write src/foo.test.ts",
   ])("検査を実行していない %s だけなら、テスト成功の報告は contradicted / D1", (command) => {
     const v = evaluateClaim(claim("test_pass", 10), [ran(1, command)], EMPTY_CONTRACT);
     expect(v).toMatchObject({ verdict: "contradicted", reason_code: "D1", evidence_refs: [] });

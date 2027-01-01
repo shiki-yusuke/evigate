@@ -27,7 +27,7 @@ export interface RedactResult {
 
 interface Rule {
   pattern: RegExp;
-  replace: (match: string, ...groups: string[]) => string;
+  replace: (match: string, ...groups: string[]) => string | undefined;
 }
 
 function escapeRegExp(value: string): string {
@@ -140,8 +140,10 @@ const BUILTIN_RULES: Rule[] = [
   },
   // メールアドレス
   {
-    pattern: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
-    replace: () => "[REDACTED_EMAIL]",
+    // Consume an entire non-address word too, so a long numeric claim context
+    // does not retry the local part at every character.
+    pattern: /[a-zA-Z0-9._%+-]+@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})|[a-zA-Z0-9._%+-]+/g,
+    replace: (_match, domain) => domain ? "[REDACTED_EMAIL]" : undefined,
   },
   // 接続文字列の資格情報（例: postgres://user:pass@host、DATABASE_URL=... 等の値部分に現れる）
   // scheme://user:PASSWORD@ の PASSWORD 部分のみをマスクする。
@@ -175,10 +177,13 @@ function applyRules(input: string, rules: Rule[]): RedactResult {
     // グローバルフラグ付き正規表現は lastIndex を保持するため、都度新規生成して使う。
     const pattern = new RegExp(rule.pattern.source, rule.pattern.flags);
     result = result.replace(pattern, (...args) => {
-      count += 1;
       // args の末尾は (offset, fullString, groups?) なので必要な分だけ渡す
       const groups = args.slice(1, -2) as string[];
-      return rule.replace(args[0] as string, ...groups);
+      const match = args[0] as string;
+      const replacement = rule.replace(match, ...groups);
+      if (replacement === undefined) return match;
+      count++;
+      return replacement;
     });
   }
 
