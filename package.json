@@ -33,6 +33,7 @@
   "files": [
     "dist",
     "fixtures/command-classes.json",
+    "fixtures/demo",
     "fixtures/redact-dictionary.default.json"
   ],
   "scripts": {

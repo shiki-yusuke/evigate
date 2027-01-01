@@ -7,6 +7,7 @@
 // ~/.evigate/redact-dictionary.json が存在すればマージする（同一 pattern はユーザー側が
 // 勝つ）。ユーザー辞書の追加が汎用デフォルトを無効化しないようにする。
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
@@ -57,12 +58,23 @@ function loadEntries(dictionaryPath: string): DictionaryEntry[] {
  * テスト用に明示パスを渡すことも可能。
  */
 export function loadRedactDictionary(explicitPath?: string): DictionaryEntry[] {
+  if (!explicitPath && bundledOnly.getStore()) return loadEntries(DEFAULT_DICTIONARY_PATH);
   const cacheKey = explicitPath ?? "<merged>";
   if (cachedEntries === undefined || cachedDictionaryPath !== cacheKey) {
     cachedEntries = explicitPath ? loadEntries(explicitPath) : resolveMergedEntries();
     cachedDictionaryPath = cacheKey;
   }
   return cachedEntries;
+}
+
+const bundledOnly = new AsyncLocalStorage<boolean>();
+
+/**
+ * パッケージ同梱の合成データ専用（`evigate demo`）。`fn` の中では ~/.evigate の辞書を読まず、
+ * 同梱辞書だけを使う。実ログの処理には使わないこと。
+ */
+export function withBundledDictionary<T>(fn: () => Promise<T>): Promise<T> {
+  return bundledOnly.run(true, fn);
 }
 
 /** テスト用: キャッシュを強制的に破棄する。 */

@@ -9,6 +9,7 @@ import { auditSession, formatAuditJson, formatAuditMarkdown } from "./audit.js";
 import { formatAuditHtml, formatAuditIndexHtml, summarizeVerdicts, type SessionIndexEntry } from "./audit-html.js";
 import { exportAllSessions, verifyNoResidualSecrets, writeExportOutputs } from "./export-corpus-runner.js";
 import { defaultAnonymizedCorpusDir } from "./corpus-sources.js";
+import { runDemo } from "./demo.js";
 import { LlmClaimExtractor } from "./extractors/llm.js";
 
 // `mutate`/`eval` dynamically import their acyclic-eval adapter pieces from inside their own
@@ -19,6 +20,13 @@ import { LlmClaimExtractor } from "./extractors/llm.js";
 const program = new Command();
 
 program.name("evigate").description("Agent completion evidence gate — transcript ingestion & audit CLI").version("0.2.0");
+
+program
+  .command("demo")
+  .description("同梱の合成 transcript を audit して proven / contradicted / unknown の例を表示する（実ログは読まず、ファイルも書かない）")
+  .action(async () => {
+    console.log(await runDemo());
+  });
 
 program
   .command("ingest")
