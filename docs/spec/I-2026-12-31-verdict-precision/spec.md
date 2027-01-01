@@ -463,3 +463,33 @@ r4d は、解析器で証明を厳しくすることをやめる。main（814f4f
 - 検査でないと言い切れないコマンドが claim より前にあると、D1 は `unknown` になる（r3 から変わらない）。
 - 条件文の claim は、上の形だけを捨てる。ほかは main と同じに抽出する。
 - 秘匿化は変えない。main に在る取りこぼし（`env "TOKEN=hello there" npm test` で `there"` が残る）は、次の lane で別に直す。
+
+## r4e の改訂（2027-01-01、r4d 実装レビューを受けて）
+
+この節は、これより前のどの節よりも優先する。
+
+### 経緯
+
+r4d の独立レビューは、退行の重大 6・高 7・中 4 を出した。r4c の 24 項目は残存 0 で、verdict の「その他 0 件」は自作の 140,352 判定でも成り立った。残った指摘は 3 つの原因に集まる。(1) 条件文の除外（R44）が完了報告を消し、長い入力で遅くなる（重大 1・高 5・中 1）。(2) 失敗した composite を列から外す判断（R45 の 4）が読み違える（重大 3）。(3) 追加した辞書が main の一致を置き換える、終端が足りない（重大 2）。原因ごとに、読み違えても main の結果に戻る形へ直す。
+
+### 変更
+
+- **R46 条件文の除外を取り下げる。** R44 と TEST-38 を取り下げ、`src/claims.ts` を main と同一にする。条件文からの誤抽出は次の lane で扱う（文の語彙による判定は、レビューのたびに別の文で破れた）。
+- **R47 分類は main の結果に足すだけにする。** `classifyCommandClasses(command)` は、セグメントごとに「main の照合（main の辞書のパターンを main と同じ手順で当てた結果）」と「追加分の照合（R42 の剥がしの後の先頭に、追加したパターンを当てた結果）」の和集合を取る。main が付けた class を、追加分が消したり置き換えたりしない。追加分の照合は、剥がした後の先頭の語だけを見る（代入の値、引数、パスの basename から runner 名を拾わない。`eslint=./tox npm run lint` は main と同じ lint だけ）。表示コマンドの除外は、剥がした後の先頭にも当てる。追加するパターンの終端は、main のパターンが認める終端（`)` を含む）をすべて認める（`(cd app && go test)` は test）。
+- **R48 列から外すのは成功した composite だけ。** R45 の条件 4 を「event が error でない」に置き換える。失敗した composite は、main と同じく必ず K の列に入れる（最後の失敗は `unknown / D2-COMPOSITE-AMBIGUOUS`）。`mayHaveRunCheck` を使うのは R43 だけになり、読み違いは main と同じ `contradicted / D1` か `unknown` にしかならない。
+- **R49 不活性の表を直す。** R43 の不活性に、R6 の (e)（パッケージの導入・削除・照会）を足す（r4d の書き漏らし。`npm install` があるだけで D1 が unknown になっていた）。`git -c k="v" status`、`env CI="true" git status`、`… | xargs -0 grep -n TODO` は不活性。実行する語が引用符で分かれている形（`find . -ex"ec" …`、`git submodule "foreach" …`）、実行名にエスケープがある形（`\ctest`）、委譲先が読めない形（`git submodule --quiet foreach …`）は不活性にしない。
+- **R50 mutation の候補。** M4 の候補は、直前の失敗が対象 kind の単独 class の event である時だけ返す（composite の失敗を候補にしない）。
+
+### テスト
+
+- TEST-34・35 の比較元は、main の dist で凍結した値にする（HEAD 同士を比べない）。凍結表に、runner 名 2 つの組 ×（代入の値、括弧、波括弧、引用符）の形を 2,000 件以上足し、class の包含と `suppressed` の一致を確かめる。
+- TEST-41（r4d レビューの再現例）: 重大 1〜5・高 6 の列は、期待値を main の dist で凍結して比べる。新しい runner ×（括弧、波括弧、`cd x &&` の後、`;` の後）の「成功 → 包んだ形で失敗」の列で、`proven` が 0 件である。
+- TEST-42（R46）: `git diff 814f4fc -- src/claims.ts src/redact.ts src/export-corpus.ts src/text-clauses.ts` は空。
+- TEST-39 の (c) は「成功した composite を R48 が外した session」に読み替える。それ以外の違いは 0 件のまま。
+- TEST-40 の claim 抽出の行は、main と同一のコードで 1 秒以内に終わる入力だけ残す（main から在る 4 秒の入力は次の lane）。
+
+### 決定済みの代償（r4e）
+
+- 条件文（「テストが成功した時点でコミットします」）からの claim は、main と同じく抽出する。前に検査らしいコマンドがあれば `unknown`、無ければ `contradicted / D1` になる。
+- main で 1 種類だったコマンドが追加分で composite に変わって失敗すると、含まない種類の claim も `unknown / D2-COMPOSITE-AMBIGUOUS` になる。
+- ほかは r4d の代償のまま。
