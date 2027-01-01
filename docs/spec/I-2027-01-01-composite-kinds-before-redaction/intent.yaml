@@ -1,0 +1,82 @@
+schema_version: "1.0"
+intent_id: I-2027-01-01-composite-kinds-before-redaction
+execution_mode: manual
+budget: []
+intent:
+  business_goal: evigate の判定が、秘匿化で消えた語や残った置換マーカーに左右されないようにする（PR #32 に残した高 1 件と fail-open の解消）
+  user_visible_intent: つないだコマンドの成功がどの種類（test / lint / build）の証拠になるかを、秘匿化の前のコマンドで決める。home のディレクトリ名に辞書の語がある環境で build_ok が誤って contradicted にならず、秘匿化の置換が残るだけで無関係な種類の証拠に数えられない
+  success:
+    - "adapter が作る command event は、秘匿化の前のコマンドから決めた種類の集合 command_members を持つ（未分類は無し、単独の種類は 1 つ、preflight は test・lint・build の 3 つ、つないだコマンドは含む種類）"
+    - "command_members を持つ成功した composite は、集合に claim の種類がある時だけその種類の列に入る。この判断は redacted_input を読まない"
+    - "home のディレクトリ名に辞書の語がある 2 列（npm run build の失敗の後に tsc -p /home/dev--noEmit/proj && pytest && npm run lint が成功する列と、失敗の無い同じ形）で、build_ok の verdict が main（814f4fc）と同じ proven / D1 になる"
+    - "秘匿化の置換（[REDACTED や USER）が残る成功した composite は、含まない種類の証拠にならない（npm run lint && npm run build && echo <メールアドレス> の成功だけでは test_pass は proven にならない）"
+    - "command_members の無い event は、992832b と同じ verdict になる"
+    - "992832b が作った store（user_version 6、events に command_members 列が無い）を開いても止まらず（2 つのプロセスが同時に開いても）、既存の行は command_members なしで読め、新しく ingest した event は集合を保存する"
+    - "秘匿化を実際に通した生成入力の表で、main（814f4fc）との verdict の違いは、(a) contradicted / D1 が unknown / D1-UNRECOGNIZED-RUNNER になる、(b) 分類が main と変わるコマンドを含む、(c) 秘匿化の前のコマンドが claim の種類を含まない成功した composite を含む、のどれかに入り、それ以外は 0 件である"
+    - "test/main-parity.test.ts の既存の比較は、command_members がある event でも無い event でも、許した区分以外の違いが 0 件である"
+    - "所有者の実ログ 14 日分の集計で、contradicted の件数が main（814f4fc）より増えない"
+    - "所有者の実ログ 14 日分の集計で、main（814f4fc）と 992832b のどちらでも proven でなかった claim が、この版で proven になる件数が 0 件である（1 件でもあれば merge の判定に進まず、形と件数だけを報告して止まる）"
+    - "TEST-10 と TEST-16 の比較で verdict が変わった行を、proven → unknown / contradicted と unknown / contradicted → proven の向きごとに数え、id つきでテストの出力に出す"
+    - "src/claims.ts、src/redact.ts、src/check-doubt.ts、src/eval-adapters/**、fixtures/** は 992832b と同一で、DB_USER_VERSION は 6 のまま、package.json と package-lock.json を変えない"
+    - "npm run typecheck、npm test、npm run build、scripts/pack-smoke.sh が exit 0 で終わる"
+  non_goal:
+    - "|| でつないだ segment の成功の扱い（npm test || npm run lint の成功が test_pass の証拠になる）を変えること。演算子の意味を読む解析が要るので、終了コードが隠れる形を扱う別の lane で行う"
+    - "D1 の格下げ判定（mayHaveRunCheck）を秘匿化の前に移すこと"
+    - "失敗した composite と、結果が分からない composite の扱い（どの種類の列にも入れる）を変えること"
+    - "未解決の失敗を秘匿化後の文字列で同一視する規則（evaluateScopedEvidence の pending）を変えること"
+    - "古い store の event に集合を後から付けること（秘匿化の前のコマンドは残っていない。再 ingest で付く）"
+    - "audit の表示に command_members を出すこと"
+    - "version の更新と npm publish"
+  constraints:
+    - "自前のシェル解析器を足さない。src/command-classify.ts の分割・辞書の照合・前置きの剥がしの規則を変えず、classifyCommand と classifyCommandClasses の戻り値を全入力で変えない（足すのは新しい export だけ）"
+    - "src/claims.ts、src/redact.ts、src/check-doubt.ts、src/eval-adapters/**、fixtures/** を変えない"
+    - "runtime 依存を足さない。package.json と package-lock.json を変えない"
+    - "DB_USER_VERSION を変えない。events に足すのは NULL を許す 1 列だけ"
+    - "既存テストの期待値のうち verdict・reason_code・evidence_refs・command_class・suppressed・redacted_input は書き換えない。変えてよいのは、event 全体を比べる期待値に command_members を足すことだけ"
+    - "実ログの本文・利用者名・パスを repo、PR、spec に入れない（集計値だけを書く）"
+  primary_user: 自分のコーディングエージェントの完了報告を検証したい開発者
+  state_segments: []
+  known_affected_behavior:
+    - "秘匿化の置換が残る成功した composite は、含まない種類の証拠にならなくなる。main と 992832b で proven だった列が、contradicted / D1・D2 か unknown になりうる（区分 (c)）"
+    - "秘匿化で辞書の語が消える composite は、秘匿化の前の種類で数える。992832b で contradicted や unknown だった列が、main と同じ proven に戻る"
+    - "この版で開いた store の events に command_members 列が増える。992832b の evigate もその store を読み書きできるが、992832b が書いた event は集合を持たない"
+    - "集合の無い event は、再 ingest するまで 992832b の判定のまま（home 名の形の誤った contradicted と、置換が残る composite の fail-open が残る）"
+  declared_risk: medium
+ai_inferred_scope:
+  affected_layers:
+    - adapter
+    - classifier
+    - detector
+    - store
+  related_files:
+    - src/adapters/claude-code-transcript.ts
+    - src/command-classify.ts
+    - src/schema.ts
+    - src/store.ts
+    - src/detectors.ts
+    - test/main-parity.test.ts
+  required_docs:
+    - README.md
+    - CHANGELOG.md
+  confidence: medium
+  open_questions: []
+  allowed_paths:
+    - src/**
+    - test/**
+    - README.md
+    - CHANGELOG.md
+    - docs/spec/I-2027-01-01-composite-kinds-before-redaction/**
+  forbidden_paths:
+    - src/claims.ts
+    - src/redact.ts
+    - src/check-doubt.ts
+    - src/eval-adapters/**
+    - fixtures/**
+    - package.json
+    - package-lock.json
+
+premise_evidence:
+  required: true
+  method: live
+  reproduced: true
+  evidence: "2027-01-01 に、main（814f4fc）の dist と 992832b の dist で同じ列を評価した。(1) npm run build の失敗の後に tsc -p /home/dev--noEmit/proj && pytest && npm run lint が成功し Build succeeded. と報告する列は、main が proven / D1、992832b が contradicted / D2。失敗の無い同じ形は main が proven / D1、992832b が unknown / D1-UNRECOGNIZED-RUNNER。どちらも redacted_input は tsc -p /home/USER/proj && pytest && npm run lint で、--noEmit が消えて再分類から build が落ちていた。(2) npm run lint && npm run build && echo <メールアドレス> の成功だけで All tests passed. と報告する列は、main も 992832b も proven / D1（redacted_input に [REDACTED_EMAIL] が残る）。末尾を echo done に替えた対照は 992832b で contradicted / D1。-Users-<名前>-proj を含む形も同じく proven / D1。(3) npm test || npm run lint の成功は両方で test_pass が proven / D1（今回の対象外として記録）。"

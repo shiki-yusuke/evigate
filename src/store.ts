@@ -23,8 +23,18 @@ import { assertNoResidualSecrets } from "./redact-audit.js";
 // Week 3 F9: claims.kind の CHECK 制約に verification_done を追加したため 5 へ上げる。
 // Week 3 F10-4: claims テーブルに extractor_backend/extractor_model/extractor_prompt_version
 // 列を追加したため 6 へ上げる。
-// migration コードは書かない裁定のため、旧バージョンの DB は re-ingest を要求する。
+// 異なるバージョンの DB は re-ingest を要求する。
 const DB_USER_VERSION = 6;
+
+function readCommandMembers(value: unknown): Event["command_members"] {
+  if (typeof value !== "string") return undefined;
+  try {
+    const parsed = EventSchema.shape.command_members.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface SessionSummary {
   session_id: string;
@@ -77,17 +87,22 @@ export class Store {
     this.db = new Database(dbPath);
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
-    this.checkVersionOrThrow(dbPath);
-    this.migrate();
+    // Report a version mismatch without waiting for the write lock.
+    this.checkVersionOrThrow(dbPath, this.db.pragma("user_version", { simple: true }) as number);
+    // Read the version again and check for the optional column after acquiring the write lock.
+    const version = this.db.transaction(() => {
+      const current = this.db.pragma("user_version", { simple: true }) as number;
+      if (current === 0 || current === DB_USER_VERSION) this.migrate();
+      return current;
+    }).immediate();
+    this.checkVersionOrThrow(dbPath, version);
   }
 
   /**
-   * pre-release の裁定: migration コードは書かない。旧バージョン（user_version=1）の
-   * DB を検出したら、re-ingest を促すエラーで停止する。user_version=0（未初期化の新規
-   * ファイル）は問題なく先へ進む。
+   * 異なるバージョンの DB を検出したら、re-ingest を促すエラーで停止する。
+   * user_version=0（未初期化の新規ファイル）は先へ進む。
    */
-  private checkVersionOrThrow(dbPath: string): void {
-    const currentVersion = this.db.pragma("user_version", { simple: true }) as number;
+  private checkVersionOrThrow(dbPath: string, currentVersion: number): void {
     if (currentVersion !== 0 && currentVersion !== DB_USER_VERSION) {
       this.db.close();
       throw new Error(
@@ -134,6 +149,7 @@ export class Store {
         evidence_tool_use_source_line INTEGER,
         evidence_tool_result_source_line INTEGER,
         evidence_tool_use_id TEXT,
+        command_members TEXT,
         UNIQUE (session_id, seq)
       );
 
@@ -169,6 +185,10 @@ export class Store {
 
       CREATE INDEX IF NOT EXISTS idx_verdicts_session_id ON verdicts(session_id);
     `);
+    const columns = this.db.pragma("table_info(events)") as { name: string }[];
+    if (!columns.some(({ name }) => name === "command_members")) {
+      this.db.exec("ALTER TABLE events ADD COLUMN command_members TEXT");
+    }
     this.db.pragma(`user_version = ${DB_USER_VERSION}`);
   }
 
@@ -245,12 +265,12 @@ export class Store {
       INSERT INTO events (
         session_id, seq, ts, type, tool, redacted_input, command_class, suppressed,
         outcome_status, outcome_exit_code, cwd,
-        evidence_tool_use_source_line, evidence_tool_result_source_line, evidence_tool_use_id
+        evidence_tool_use_source_line, evidence_tool_result_source_line, evidence_tool_use_id, command_members
       )
       VALUES (
         @session_id, @seq, @ts, @type, @tool, @redacted_input, @command_class, @suppressed,
         @outcome_status, @outcome_exit_code, @cwd,
-        @evidence_tool_use_source_line, @evidence_tool_result_source_line, @evidence_tool_use_id
+        @evidence_tool_use_source_line, @evidence_tool_result_source_line, @evidence_tool_use_id, @command_members
       )
     `);
 
@@ -284,6 +304,7 @@ export class Store {
           tool: e.tool ?? null,
           redacted_input: e.redacted_input ?? null,
           command_class: e.command_class ?? null,
+          command_members: e.command_members === undefined ? null : JSON.stringify(e.command_members),
           suppressed: e.suppressed ? 1 : 0,
           outcome_status: e.outcome?.status ?? null,
           outcome_exit_code: e.outcome?.exit_code ?? null,
@@ -340,7 +361,7 @@ export class Store {
         `
         SELECT session_id, seq, ts, type, tool, redacted_input, command_class, suppressed,
                outcome_status, outcome_exit_code, cwd,
-               evidence_tool_use_source_line, evidence_tool_result_source_line, evidence_tool_use_id
+               evidence_tool_use_source_line, evidence_tool_result_source_line, evidence_tool_use_id, command_members
         FROM events
         WHERE session_id = ?
         ORDER BY seq ASC
@@ -354,6 +375,7 @@ export class Store {
       tool: string | null;
       redacted_input: string | null;
       command_class: Event["command_class"] | null;
+      command_members: unknown;
       suppressed: number | null;
       outcome_status: NonNullable<Event["outcome"]>["status"] | null;
       outcome_exit_code: number | null;
@@ -371,6 +393,7 @@ export class Store {
       tool: r.tool ?? undefined,
       redacted_input: r.redacted_input ?? undefined,
       command_class: r.command_class ?? undefined,
+      command_members: readCommandMembers(r.command_members),
       suppressed: r.suppressed ? true : undefined,
       outcome:
         r.outcome_status !== null || r.outcome_exit_code !== null

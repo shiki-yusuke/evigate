@@ -1,0 +1,432 @@
+schema_version: "1.0"
+intent_id: I-2027-01-01-composite-kinds-before-redaction
+test_matrix:
+  - ears_rule: R1 / R3（TEST-01）
+    test_type: unit
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-01: all frozen commands yield the same class and suppression
+      with canonical members"
+    status: added
+  - ears_rule: R2 / R3（TEST-02、PATH-01・15）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-02: the Bash adapter records members before redacting the command"
+    status: added
+  - ears_rule: R4 / R5 / R6 / R8（TEST-03、PATH-02・03・11・18）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-03: store validates members, restores each row independently,
+      and preserves summary counts"
+    status: added
+  - ears_rule: R5 / R9（TEST-04）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-04: ingest and restore home-name build evidence (prior failure=%s)"
+    status: added
+  - ears_rule: R7（TEST-05、PATH-04・13。列の追加、992832b の書き込みの写し）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-05: opening a v6 database adds the column and still permits a
+      992832b event rewrite"
+    status: added
+  - ears_rule: R7（TEST-05、user_version 5 は今と同じエラー）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-05: user_version 5 still raises the original schema error"
+    status: added
+  - ears_rule: R7（TEST-05、PATH-04。2 プロセスの同時 open）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-05: two Node processes can open the same unmigrated store
+      concurrently"
+    status: added
+  - ears_rule: R7（TEST-05、ロックを取った後に版を読み直す。実装レビュー 3 回目の高）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-05: Store rechecks user_version after acquiring the write lock"
+    status: added
+  - ears_rule: R9（TEST-06、背景 1・2 が main と同じ）
+    test_type: regression
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-06: home-name build verdicts and evidence refs match main"
+    status: added
+  - ears_rule: R9 の否定側（TEST-07 (i)）
+    test_type: unit
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-07: removing members restores the old verdicts on redacted home
+      names"
+    status: added
+  - ears_rule: R9 の否定側（TEST-07 (ii)〜(vii)、redacted_input を読まない）
+    test_type: unit
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-07: composite membership wins over conflicting, opaque, or
+      missing text"
+    status: added
+  - ears_rule: R9 / R13（TEST-08、PATH-07）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-08: markers affect D1 doubt while stored kinds govern evidence
+      and cwd"
+    status: added
+  - ears_rule: R11（TEST-09）
+    test_type: unit
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-09: failed and unknown composites still enter all check kinds"
+    status: added
+  - ears_rule: R10（TEST-10、集合なしの側。既存の期待値のまま）
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-39: all verdict changes fall under (a), (b), or (c)"
+    status: existing
+  - ears_rule: R9 / R10（TEST-10、集合ありの側を main と比べて区分に仕分ける）
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-10 / TEST-39: classifies changes with stored members using raw
+      commands"
+    status: added
+  - ears_rule: R9（TEST-10 の否定側。集合から build を落とすと区分外の違いになる）
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-10 / TEST-39: a dropped build member leaves the difference in other"
+    status: added
+  - ears_rule: R9 / R10（TEST-10。集合ありと集合なしの違いは、claim の種類の列で R9 と R10 の採否が割れる時だけ許す）
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-10: a redacted lint/build composite membership difference for
+      %s is %s"
+    status: added
+  - ears_rule: R9 / R10（TEST-10。別の cwd の preflight は集合ありでも同じ列に入る）
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-10: r4h preflight in another cwd has the same membership for
+      test_pass"
+    status: added
+  - ears_rule: R10（TEST-10、TEST-35・41・44〜46 に集合あり対集合なしの比較を追加。既存の期待値は集合なしで維持）
+    test_type: regression
+    test_file: test/main-parity.test.ts
+    test_name: "TEST-35: $runner matches frozen main verdicts for $kind"
+    status: existing
+  - ears_rule: R12（TEST-11）
+    test_type: unit
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-11: task_done uses the same composite admission rules for each
+      check kind"
+    status: added
+  - ears_rule: R12（TEST-11。失敗した種類を含む composite の成功は task_done の失敗を解消する。実装レビュー 3 回目の高）
+    test_type: unit
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-11: task_done clears a lint failure when a successful composite
+      includes lint"
+    status: added
+  - ears_rule: R13（TEST-12、PATH-07）
+    test_type: regression
+    test_file: test/main-redaction-grid.test.ts
+    test_name: "TEST-12: D1 doubt reads redacted text, with differences limited to
+      (a) and (c)"
+    status: added
+  - ears_rule: R13（TEST-13、PATH-08）
+    test_type: unit
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-13: an admitted composite success clears unresolved failures"
+    status: added
+  - ears_rule: R9（TEST-14、PATH-09。mutation の候補と judge）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-14: M1–M4 use the existing candidate rules and the judge uses
+      stored members"
+    status: added
+  - ears_rule: R2（TEST-14、PATH-14・15。秘匿化を済ませた transcript と corpus）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-14: adapter and corpus classify the text that reaches them
+      after anonymized export"
+    status: added
+  - ears_rule: R14（TEST-21、PATH-19。集合が素材の digest に入り、mutant の ID だけが変わる）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-21: recorded members change mutant IDs and leave the mutants
+      unchanged"
+    status: added
+  - ears_rule: R4（TEST-15、PATH-10・15）
+    test_type: integration
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-15: audit carries members in events without exposing them in
+      rendered output"
+    status: added
+  - ears_rule: R9 / R10（TEST-16、秘匿化を通す生成表 9,938 行）
+    test_type: regression
+    test_file: test/main-redaction-grid.test.ts
+    test_name: "TEST-16: compares redacted adapter events to the frozen main grid
+      with and without members"
+    status: added
+  - ears_rule: R9（TEST-16 の否定側。集合から build を落とすと区分外の違いになる）
+    test_type: regression
+    test_file: test/main-redaction-grid.test.ts
+    test_name: "TEST-16: a dropped build member leaves the difference in other"
+    status: added
+  - ears_rule: TEST-16（区分 (b) は生のコマンドの分類と main の凍結値で判定する。adapter の suppressed が誤ると区分外になる）
+    test_type: regression
+    test_file: test/main-redaction-grid.test.ts
+    test_name: "TEST-16: an incorrect suppressed flag leaves the difference in other"
+    status: added
+  - ears_rule: R9（TEST-16。置換が残る test+lint の成功は build の失敗を解消しない）
+    test_type: regression
+    test_file: test/main-redaction-grid.test.ts
+    test_name: "TEST-16: a test and lint composite with a redacted email leaves the
+      build failure unresolved"
+    status: added
+  - ears_rule: R1（TEST-17、PATH-12）
+    test_type: unit
+    test_file: test/composite-kinds.test.ts
+    test_name: "TEST-17: classifying 100 KB of %s with members stays under one second"
+    status: added
+test_gaps:
+  - taxonomy: accepted_limitation
+    description: 決定済みの代償。置換が残る成功した composite は、含まない種類の証拠にならなくなる。main と 992832b で
+      proven だった列が unknown / D1-UNRECOGNIZED-RUNNER、contradicted /
+      D1、contradicted / D2、unknown / D2-COMPOSITE-AMBIGUOUS になる（区分 (c)。TEST-16 で
+      1,150 行）。
+    location: src/detectors.ts
+    priority: high
+  - taxonomy: accepted_limitation
+    description: 決定済みの代償。報告の cwd が分からず、cwd A で npm test が成功し、cwd B で置換入りの lint+build
+      が成功した session の test_pass は、main と 992832b の unknown / D2-UNRELATED-CWD から
+      proven / D1 になる（区分 (c)、TEST-08 で固定）。生成表と実ログ 14 日分では 0 件。
+    location: src/detectors.ts
+    priority: high
+  - taxonomy: accepted_limitation
+    description: 集合なしの event（この版より前に ingest したもの、古い版で ingest し直したもの、列の値が壊れた行）は、再
+      ingest するまで 992832b の判定のまま残る。どちらの経路で判定したかは出力に出ない。
+    location: src/store.ts / src/detectors.ts
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: 保証の範囲は adapter が受け取った文字列まで。秘匿化を済ませた transcript（匿名化
+      export）は届いた文字列で分類し、秘匿化で消えた語は戻らない。
+    location: src/adapters/claude-code-transcript.ts
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: 対象外のまま残る形。|| でつないだ成功はどちらが成功したか分からない。D1 の格下げ（mayHaveRunCheck）と
+      pending のキーは秘匿化後の文字列を読む。秘匿化の前の分類が誤って拾う種類（home 名の中の --noEmit など）は main
+      と同じく証拠に数える。
+    location: src/detectors.ts / src/check-doubt.ts
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: evigate eval --resume（PATH-17）は前の版の observation
+      を使い回す。挙動は変えず、新しいテストも足さない（README と CHANGELOG に書いた）。
+    location: src/cli.ts
+    priority: low
+  - taxonomy: accepted_limitation
+    description: 実ログ 14 日分は差が出る機会が少ない。置換が残り、含まない種類がある成功した composite は 9 session・25
+      event で、その session の claim は task_done 5 件だけ（検査の claim は 0 件）。実ログの 0
+      件は害が無いことの確認で、効果の確認は TEST-06・07・16 が担う。
+    location: manual_verification MV-03
+    priority: medium
+  - taxonomy: accepted_limitation
+    description: 独立の実装レビューで重大・高 0 は未取得。3 回（重大は 3 回とも 0、高は 3 → 2 →
+      2）で、毎回、前の回の高は解消し、テストの不足が新しく見つかった。3 回目の高 2
+      件にはテストを足し、誤った実装に戻すと落ちることを確かめたが、その後の差分（テスト 3 件、PATH-19 の行、文書 1
+      文）は独立レビューを受けていない。4 回目は回していない。merge は人が差分を見て判断する。
+    location: manual_verification MV-08
+    priority: high
+  - taxonomy: accepted_limitation
+    description: この版で作り直した mutant は、分類のある command を含む session なら
+      ID（sourceDigest・caseId）が変わる（PATH-19）。mutant の数・中身・verdict は変わらない。前の版の評価結果と
+      case ごとに ID で突き合わせられず、eval --resume を付けても全件を評価し直す。挙動は変えず、TEST-21 と
+      README・CHANGELOG で固定した（本人の承認、2027-01-01）。
+    location: src/eval-adapters/corpus.ts（変更なし）
+    priority: low
+  - taxonomy: accepted_limitation
+    description: 新規の DB を 2 つの接続が同時に初期化すると、journal_mode = WAL の切り替えが競合し得る（実装レビュー 3
+      回目の中以下）。992832b からある経路で、この lane では直さない。
+    location: src/store.ts
+    priority: low
+manual_verification:
+  - id: MV-01
+    description: 受入の検査（TEST-20）。親が再実行
+    expected_status: npm run typecheck・npm test（22 ファイル・671 件）・npm run
+      build・scripts/pack-smoke.sh が exit 0。npm test は TMPDIR が repo の外でも通る。repo
+      の中の絶対パスを TMPDIR にすると、992832b と同じ既存 5 件（秘匿化の残存検査が一時パスの利用者名に当たる）が落ちる。
+  - id: MV-02
+    description: TEST-05b。992832b の dist とこの版の dist で、背景 3 の session を往復
+    expected_status: この版で ingest（verdict 0 件、集合 lint・build）→ この版で audit（unknown /
+      D1-UNRECOGNIZED-RUNNER）→ 992832b で audit（proven / D1、集合は残る）→ 992832b で
+      ingest（verdict 0 件、集合 NULL）→ 992832b で audit（proven / D1）→ この版で
+      ingest（集合が戻る）→ この版で audit（unknown / D1-UNRECOGNIZED-RUNNER）。7 手順とも exit
+      0、user_version は 6 のまま。
+  - id: MV-03
+    description: TEST-18。所有者の実ログ 14 日分（81 session、claim 49 件）を main・992832b・この版の
+      dist に通した集計。本文は記録しない
+    expected_status: main は contradicted 6・unknown 43。992832b とこの版はどちらも proven
+      4・contradicted 1・unknown 44 で、同じ claim の遷移は 0 件。main からの遷移は build_ok の
+      contradicted / D1 → proven / D1 が 1、test_pass の同じ遷移が 3、task_done の
+      contradicted / D2 → unknown / NOT-PROVABLE が 1 で、992832b と同じ。新しく
+      contradicted になった claim は 0 件。main と 992832b のどちらでも proven でなく、この版で proven
+      になった claim は 0 件。この版の composite 48 件（成功 43 件）はすべて集合あり。集計の間に変わったファイルは 0 件。
+  - id: MV-04
+    description: TEST-19。変えないファイルの差分
+    expected_status: git diff 992832b -- src/claims.ts src/redact.ts
+      src/check-doubt.ts src/eval-adapters fixtures package.json
+      package-lock.json が空。DB_USER_VERSION は 6。
+  - id: MV-05
+    description: TEST-10・16 で verdict が変わった行の向きごとの件数（テストの出力から）
+    expected_status: TEST-39 の集合あり対 main は 6,471 行で a 3,150・b 565・c 8・other 0。proven
+      → unknown / contradicted が 85、unknown / contradicted → proven が
+      120、strengthened は 0。区分と遷移の件数は集合なし（992832b の判定）の側と同じで、集合なしと集合ありの違いは 0
+      件。TEST-35・41・r4f・r4g・r4h（72・13・14・8・14 ケース）は集合ありと集合なしの違いが 0 件で、両方向とも 0
+      件。TEST-16 の集合あり対 main は 9,938 行で a 298・b 0・c 1,727・other 0。proven →
+      unknown / contradicted が 1,150、unknown / contradicted → proven が 0。TEST-16
+      の集合なし対集合ありは 973 行が違い、proven → unknown / contradicted が 644、unknown /
+      contradicted → proven が 4。この 4 行は dev--noEmit の tsc-arg の形の
+      build_ok（/Users/N/proj と /home/N/proj、成功だけの列と失敗 → 成功の列）で、main の proven
+      に戻る行。すべて S に入る。S は 6 件（すべて tsc-arg の形の build_ok、/Users/N/proj と
+      /home/N/proj が 3 件ずつ）。秘匿化の前後で集合が変わる行は 423（名前の軸 414、置換マーカーの軸 9）。TEST-16
+      はこれらの件数を数値で固定し、4 行と 6 行は id の集合で固定している。
+  - id: MV-06
+    description: R14 の文書と、突合表の再確認
+    expected_status: README（英語と日本語）と CHANGELOG が、ingest 時の確定・再 ingest
+      での適用・古い版での巻き戻り・匿名化 export・eval --resume・||・mutant の ID を書いている。実装レビュー 1
+      回目で経路の漏れが 1 本見つかり、本人の承認を得て PATH-19 を足した。最終差分をもう一度突き合わせ、PATH-01〜19
+      のほかに集合を読む経路・運ぶ経路は無い。PATH-01〜18 の行とセルは承認の時のまま。
+  - id: MV-07
+    description: PATH-19。同じ transcript（背景 3 の形）を 992832b の dist とこの版の dist で ingest
+      → mutate した時の ID
+    expected_status: どちらも mutant は 2 件（M1・M6）で、中身（artifactDigest）は同じ。caseId の一致は 0 /
+      2。この版で 2 回作ると ID は同じ。
+  - id: MV-08
+    description: 独立の実装レビュー（Codex architect、3 回。session は lane に bind 済み）
+    expected_status: 重大は 3 回とも 0。高は 3 → 2 → 2。src の 5 ファイルに R1〜R13 に反する指摘は 3 回とも無い。1
+      回目の高 1 件は突合表の漏れ（PATH-19）で、残りの高 6 件はテストの不足。3 回目の高 2 件（task_done で失敗した種類を含む
+      composite の成功、ロックを取った後の版の読み直し）はテストを足し、誤った実装に戻すと落ちることを builder が確かめた。3
+      回目の中以下 1 件（新規 DB の同時初期化）は follow-up。重大・高 0 のレビューは未取得で、4 回目は回していない。
+goal_stopping_condition:
+  - 受入の 4 コマンドが exit 0 で、TEST-16 と TEST-39 の区分外の違いが 0 件である。
+  - 実ログ 14 日分で、新しく contradicted になった claim と、main・992832b のどちらでも proven でなかったのに
+    proven になった claim が 0 件である。1 件でもあれば merge の判定に進まず、形と件数を報告して止まる。
+  - intent.success の全行を逐語で照合し、lane validate が exit 0 になる。
+  - PR を開いたら止める。重大・高 0 の独立レビューは未取得なので、merge は人が差分と残った指摘を見て判断する。
+spec_consensus:
+  spec_ssot_ref: docs/spec/I-2027-01-01-composite-kinds-before-redaction/spec.md
+  spec_digest: e4382f0fea49ea5e0ea47baa66f19c80c5d30a17c7588d3ae3184f7d3a6bbd47
+  verification_digest: f21307452da61eeaa3ecb9d6c353c673b76a330855a8ea947ebd9d7864a38457
+  deviations:
+    - spec_ref: PATH-19
+      actual: 独立の実装レビュー 1 回目で、突合表に無い経路（evigate mutate が素材 session の digest から caseId
+        を作る）が見つかった。挙動は変えず、spec に PATH-19 の行・TEST-21・R14 の 1 文を足した。
+      action: update_spec
+      status: resolved
+      rationale: 本人が 2027-01-01 に、挙動を変えずに表へ 1 行足す案を承認した（親 session 経由）。992832b とこの版の
+        dist で実測し（mutant の数と中身は同じ、caseId の一致は 0 / 2）、TEST-21 で固定した。
+    - spec_ref: R1-R13
+      actual: 逸脱なし。独立の実装レビュー 3 回で、src の 5 ファイルに R1〜R13 に反する指摘は無かった。R7
+        の版の確認は、ロックの前（待たずに版不一致を報告する）とロックを取った後（読み直す）の 2 回行う。
+      action: accept
+      status: resolved
+      rationale: 確認済み。受入の検査（typecheck・test 671 件・build・pack-smoke）は exit 0。重大・高 0
+        の独立レビューは未取得で、3 回目の高 2 件に対応した後の差分は独立レビューを受けていない。
+  reviewer_ack:
+    reviewer_kind: self
+    reviewer_id: claude-fable-5.2-orchestrator
+    acked_at: 2027-01-01T14:28:40.149Z
+    spec_sha256: e4382f0fea49ea5e0ea47baa66f19c80c5d30a17c7588d3ae3184f7d3a6bbd47
+    verification_sha256: f21307452da61eeaa3ecb9d6c353c673b76a330855a8ea947ebd9d7864a38457
+    note: 独立の実装レビュー（Codex architect）は 3 回で重大 0、高 3 → 2 → 2。重大・高 0 は未取得。merge
+      の前に人のレビューが要る。
+success_criteria_matrix:
+  - criterion: adapter が作る command event は、秘匿化の前のコマンドから決めた種類の集合 command_members
+      を持つ（未分類は無し、単独の種類は 1 つ、preflight は test・lint・build の 3 つ、つないだコマンドは含む種類）
+    covered_by: test
+    evidence: "test/composite-kinds.test.ts::TEST-02: the Bash adapter records
+      members before redacting the command"
+    negation_test: test/composite-kinds.test.ts::TEST-01（R3 の同値を全行で見る。未分類に集合を付ける、単独に
+      2 つ付ける実装は落ちる）
+  - criterion: command_members を持つ成功した composite は、集合に claim
+      の種類がある時だけその種類の列に入る。この判断は redacted_input を読まない
+    covered_by: test
+    evidence: "test/composite-kinds.test.ts::TEST-07: composite membership wins over
+      conflicting, opaque, or missing text"
+    negation_test: 同じテスト（redacted_input の読み出しで例外を投げる event と、文字列が集合と食い違う
+      event。文字列を分類し直す実装は落ちる）
+  - criterion: home のディレクトリ名に辞書の語がある 2 列（npm run build の失敗の後に tsc -p
+      /home/dev--noEmit/proj && pytest && npm run lint
+      が成功する列と、失敗の無い同じ形）で、build_ok の verdict が main（814f4fc）と同じ proven / D1 になる
+    covered_by: test
+    evidence: "test/composite-kinds.test.ts::TEST-06: home-name build verdicts and
+      evidence refs match main"
+    negation_test: "test/composite-kinds.test.ts::TEST-07: removing members restores
+      the old verdicts on redacted home names（集合を消すと contradicted / D2 と unknown
+      になる）"
+  - criterion: 秘匿化の置換（[REDACTED や USER）が残る成功した composite は、含まない種類の証拠にならない（npm run
+      lint && npm run build && echo <メールアドレス> の成功だけでは test_pass は proven にならない）
+    covered_by: test
+    evidence: "test/composite-kinds.test.ts::TEST-08: markers affect D1 doubt while
+      stored kinds govern evidence and cwd"
+    negation_test: 同じテストの legacy の値（同じ event から集合を消すと proven / D1 に戻る）
+  - criterion: command_members の無い event は、992832b と同じ verdict になる
+    covered_by: test
+    evidence: "test/main-parity.test.ts::TEST-39: all verdict changes fall under
+      (a), (b), or (c)（既存の期待値のまま。TEST-35・41・44〜46 と test/detectors.test.ts
+      も変更なしで通る）"
+    negation_test: test/composite-kinds.test.ts::TEST-08 と TEST-11 の legacy
+      の値（集合なしにも新しい判定を当てる実装は、992832b の proven / D1 や unknown / NOT-PROVABLE
+      を返さず落ちる）
+  - criterion: 992832b が作った store（user_version 6、events に command_members
+      列が無い）を開いても止まらず（2 つのプロセスが同時に開いても）、既存の行は command_members なしで読め、新しく ingest した
+      event は集合を保存する
+    covered_by: test
+    evidence: "test/composite-kinds.test.ts::TEST-05: opening a v6 database adds the
+      column and still permits a 992832b event rewrite / TEST-05: two Node
+      processes can open the same unmigrated store concurrently"
+    negation_test: "test/composite-kinds.test.ts::TEST-05: user_version 5 still
+      raises the original schema error（版の検査を緩める実装は落ちる） / TEST-05: Store rechecks
+      user_version after acquiring the write lock（ロックを取った後の版の読み直しを削ると落ちる）"
+  - criterion: 秘匿化を実際に通した生成入力の表で、main（814f4fc）との verdict の違いは、(a) contradicted / D1
+      が unknown / D1-UNRECOGNIZED-RUNNER になる、(b) 分類が main と変わるコマンドを含む、(c)
+      秘匿化の前のコマンドが claim の種類を含まない成功した composite を含む、のどれかに入り、それ以外は 0 件である
+    covered_by: test
+    evidence: "test/main-redaction-grid.test.ts::TEST-16: compares redacted adapter
+      events to the frozen main grid with and without members"
+    negation_test: "同じテストの S（同じ event から集合を消すと区分外の違いになる行が 6 件あり、背景 1・2
+      を含む。集合を無視する実装は other が 0 にならず落ちる）。件数は数値で固定し、TEST-16: a dropped build
+      member leaves the difference in other が、集合の誤りを区分外として検出する"
+  - criterion: test/main-parity.test.ts の既存の比較は、command_members がある event でも無い event
+      でも、許した区分以外の違いが 0 件である
+    covered_by: test
+    evidence: "test/main-parity.test.ts::TEST-10 / TEST-39: classifies changes with
+      stored members using raw commands"
+    negation_test: 同じテスト（区分外の行があれば id を出して落ちる）と、TEST-35・41・44〜46
+      に足した比較（集合ありと集合なしで違う行は、R9 と R10 が割れる形でなければ落ちる）
+  - criterion: 所有者の実ログ 14 日分の集計で、contradicted の件数が main（814f4fc）より増えない
+    covered_by: manual
+    evidence: MV-03（main 6 件、この版 1 件。新しく contradicted になった claim は 0 件）
+    negation_test: MV-03 は総数でなく同じ claim の遷移を数える（増減が相殺されても 1 件ずつ出る）
+  - criterion: 所有者の実ログ 14 日分の集計で、main（814f4fc）と 992832b のどちらでも proven でなかった claim
+      が、この版で proven になる件数が 0 件である（1 件でもあれば merge の判定に進まず、形と件数だけを報告して止まる）
+    covered_by: manual
+    evidence: MV-03（0 件。992832b とこの版で同じ claim の遷移も 0 件）
+    negation_test: 比較用の 992832b の build が main の辞書を読んでいた 1 回目の集計では、この数え方が 4
+      件を報告した（配置を直して 0 件）。数え方は差を検出できる
+  - criterion: TEST-10 と TEST-16 の比較で verdict が変わった行を、proven → unknown /
+      contradicted と unknown / contradicted → proven の向きごとに数え、id つきでテストの出力に出す
+    covered_by: test
+    evidence: test/helpers/verdict-comparisons.ts の verdictDirections を TEST-10・16
+      が出力する。件数は MV-05
+    negation_test: MV-05（TEST-39 の 120 件と 85 件、TEST-16 の 1,150 件と 0 件が出力に出る。件数 0 だけの出力ではない）
+  - criterion: src/claims.ts、src/redact.ts、src/check-doubt.ts、src/eval-adapters/**、fixtures/**
+      は 992832b と同一で、DB_USER_VERSION は 6 のまま、package.json と package-lock.json
+      を変えない
+    covered_by: diff
+    evidence: MV-04（git diff 992832b が空）
+    negation_test: "test/main-parity.test.ts::TEST-42: protected source files match
+      main byte for byte（保護対象を変えると落ちる）"
+  - criterion: npm run typecheck、npm test、npm run build、scripts/pack-smoke.sh が exit
+      0 で終わる
+    covered_by: manual
+    evidence: MV-01
+    negation_test: 1 回目の受入では、TMPDIR が repo の外の時に TEST-05 の同時 open が exit 1
+      で落ちた（子プロセスの build を repo の中に置いて解消）
+cross_check_intent_vs_spec:
+  performed_at: 2027-01-01 (Phase 3、独立の実装レビュー 3 回と PATH-19 の追加の後)
+  finding: spec の TEST-10・16・18 は、承認の時に足された受入条件（向きごとの件数、どちらの版でも proven でなかった claim
+    が proven になる件数 0）を含み、intent.success より強かった。intent.yaml に 2 行を足して揃えた。ほかの 11
+    行は逐語一致。PATH-19 の追加（TEST-21、R14 の 1 文）は mutant の ID を固定するもので、verdict
+    の条件を強めない。intent.success に足す行は無い。

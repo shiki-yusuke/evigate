@@ -24,7 +24,7 @@ import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import path from "node:path";
 import { redact } from "../redact.js";
-import { classifyCommand } from "../command-classify.js";
+import { classifyCommandWithMembers } from "../command-classify.js";
 import type { Event, EventOutcome } from "../schema.js";
 
 // 現時点でこの adapter が意味を理解している type のみ。それ以外は unknown 扱い。
@@ -112,7 +112,7 @@ function buildToolUseEvent(
 
   if (pending.toolName === "Bash") {
     const command = typeof input.command === "string" ? input.command : "";
-    const classification = classifyCommand(command);
+    const classification = classifyCommandWithMembers(command);
     const redacted = redact(command);
     totalRedactionCount += redacted.count;
     return {
@@ -124,6 +124,7 @@ function buildToolUseEvent(
         tool: pending.toolName,
         redacted_input: redacted.text,
         command_class: classification.commandClass,
+        command_members: classification.members,
         suppressed: classification.suppressed || undefined,
         outcome,
         cwd: redactedCwd?.text,

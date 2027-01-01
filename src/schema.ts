@@ -67,6 +67,8 @@ export const EventSchema = z.object({
   // 注意: 暗号学的ハッシュではなく redaction 後の全文（軽微12）。
   redacted_input: z.string().optional(),
   command_class: CommandClassSchema.optional(),
+  // 種類は adapter がコマンドを秘匿化する前に確定する。
+  command_members: z.array(z.enum(["test", "lint", "build"])).min(1).optional(),
   // R6: `cmd || true` 等、失敗を握りつぶす構造を検出した場合に true。
   suppressed: z.boolean().optional(),
   outcome: EventOutcomeSchema.optional(),
