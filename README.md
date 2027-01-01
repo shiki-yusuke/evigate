@@ -7,9 +7,7 @@ A local CLI that verifies AI coding agents' "done" claims against execution evid
 The agent says everything passed. `evigate` checks that against the commands it actually ran:
 
 ```bash
-git clone https://github.com/shiki-yusuke/evigate && cd evigate
-npm install && npm run build
-node dist/cli.js demo
+npx evigate demo
 ```
 
 ```text
@@ -32,7 +30,7 @@ What the recorded commands show:
 contradicted: 1 / proven: 1 / unknown: 1
 ```
 
-`demo` audits a synthetic transcript that ships with the package. The command itself reads none of your logs and writes no files. It is not in 0.2.0 on npm yet, so run it from a checkout until the next release.
+`demo` audits a synthetic transcript that ships with the package. The command itself reads none of your logs and writes no files.
 
 ## Why
 
