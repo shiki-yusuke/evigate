@@ -1,378 +1,513 @@
 schema_version: "1.0"
 intent_id: I-2026-12-31-verdict-precision
 test_matrix:
-  - ears_rule: "R1 / R2 / R3 / R20 / R23 / R42 / R47 / R53 / R57 / R58（TEST-09・34）"
+  - ears_rule: R1 / R2 / R3 / R20 / R23 / R42 / R47 / R53 / R57 / R58（TEST-09・34）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-34 prefixes and boundaries: %s"
     status: added
-  - ears_rule: "R1 / R40 / R42 / R47 / R57 / R58 / R59（TEST-34）"
+  - ears_rule: R1 / R40 / R42 / R47 / R57 / R58 / R59（TEST-34）
     test_type: regression
     test_file: test/main-parity.test.ts
-    test_name: "TEST-34: preserves main classes and suppression, adding only dictionary and prefix matches"
+    test_name: "TEST-34: preserves main classes and suppression, adding only
+      dictionary and prefix matches"
     status: added
-  - ears_rule: "R1 / R2 / R42 / R47（TEST-02・03・35）"
+  - ears_rule: R1 / R2 / R42 / R47（TEST-02・03・35）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-35: $runner matches frozen main verdicts for $kind"
     status: added
-  - ears_rule: "R1（TEST-07）"
+  - ears_rule: R1（TEST-07）
     test_type: integration
     test_file: test/adapter.test.ts
-    test_name: "stores test classification for Python unittest during transcript parsing"
+    test_name: stores test classification for Python unittest during transcript parsing
     status: added
-  - ears_rule: "R4 / R5 / R7 / R43 / R49（TEST-08・36）"
+  - ears_rule: R4 / R5 / R7 / R43 / R49（TEST-08・36）
     test_type: unit
     test_file: test/check-doubt.test.ts
     test_name: "TEST-36: D1 fallback and claim boundary for %s"
     status: added
-  - ears_rule: "R4 / R5 / R7 / R43（TEST-36）"
+  - ears_rule: R4 / R5 / R7 / R43（TEST-36）
     test_type: unit
     test_file: test/check-doubt.test.ts
     test_name: "TEST-36 verdict: $title"
     status: added
-  - ears_rule: "R43 / R49（TEST-36）"
+  - ears_rule: R43 / R49（TEST-36）
     test_type: unit
     test_file: test/check-doubt.test.ts
     test_name: "TEST-36 inactive: %s"
     status: added
-  - ears_rule: "R43 / R49（TEST-36）"
+  - ears_rule: R43 / R49（TEST-36）
     test_type: unit
     test_file: test/check-doubt.test.ts
     test_name: "TEST-36 possible: $label"
     status: added
-  - ears_rule: "R4 / R14（TEST-06）"
+  - ears_rule: R4 / R14（TEST-06）
     test_type: unit
     test_file: test/audit-html.test.ts
-    test_name: "shows D1-UNRECOGNIZED-RUNNER in Markdown and HTML"
+    test_name: shows D1-UNRECOGNIZED-RUNNER in Markdown and HTML
     status: added
-  - ears_rule: "R8（TEST-01・04）"
+  - ears_rule: R8（TEST-01・04）
     test_type: unit
     test_file: test/detectors.test.ts
-    test_name: "unknown/NOT-PROVABLE when there is no evidence at all (even if everything looks fine)"
+    test_name: unknown/NOT-PROVABLE when there is no evidence at all (even if
+      everything looks fine)
     status: existing
-  - ears_rule: "R8（TEST-04）"
+  - ears_rule: R8（TEST-04）
     test_type: unit
     test_file: test/detectors.test.ts
-    test_name: "contradicted D2 when any class has an unresolved failure"
+    test_name: contradicted D2 when any class has an unresolved failure
     status: existing
-  - ears_rule: "R10 / R11 / R46（TEST-10・15 の完了報告、TEST-42）"
+  - ears_rule: R10 / R11 / R46（TEST-10・15 の完了報告、TEST-42）
     test_type: unit
     test_file: test/claims.test.ts
-    test_name: "extracts test_pass from JP and EN phrasing"
+    test_name: extracts test_pass from JP and EN phrasing
     status: existing
-  - ears_rule: "R11 / R46（TEST-42）"
+  - ears_rule: R11 / R46（TEST-42）
     test_type: unit
     test_file: test/claims.test.ts
-    test_name: "does not extract test_pass when the sentence is negated"
+    test_name: does not extract test_pass when the sentence is negated
     status: existing
-  - ears_rule: "R12 / R13（MV-02）"
+  - ears_rule: R12 / R13（MV-02）
     test_type: integration
     test_file: scripts/pack-smoke.sh
     test_name: "pack-smoke: version → ingest → audit → verdict"
     status: added
-  - ears_rule: "R14（TEST-06 と MV-04）"
+  - ears_rule: R14（TEST-06 と MV-04）
     test_type: unit
     test_file: test/audit-html.test.ts
-    test_name: "shows D1-UNRECOGNIZED-RUNNER in Markdown and HTML"
+    test_name: shows D1-UNRECOGNIZED-RUNNER in Markdown and HTML
     status: added
-  - ears_rule: "R15 / R40（TEST-05・33）"
+  - ears_rule: R15 / R40（TEST-05・33）
     test_type: integration
     test_file: test/mutate.test.ts
-    test_name: "M4 operator: generate+evaluate+score confirms contradicted/D2 on the fail-then-resolve fixture"
+    test_name: "M4 operator: generate+evaluate+score confirms contradicted/D2 on the
+      fail-then-resolve fixture"
     status: existing
-  - ears_rule: "R16（TEST-12・40）"
+  - ears_rule: R16（TEST-12・40）
     test_type: unit
     test_file: test/verdict-precision-perf.test.ts
-    test_name: "TEST-40: 100 KB of claimBeforeDigits finishes within one second per operation"
+    test_name: "TEST-40: 100 KB of claimBeforeDigits finishes within one second per
+      operation"
     status: added
-  - ears_rule: "R17（TEST-11）"
+  - ears_rule: R17（TEST-11）
     test_type: unit
     test_file: test/mutate-unrecognized-runner.test.ts
-    test_name: "検査らしい未分類コマンドが claim より前に残るなら undefined"
+    test_name: 検査らしい未分類コマンドが claim より前に残るなら undefined
     status: added
-  - ears_rule: "R17（TEST-11）"
+  - ears_rule: R17（TEST-11）
     test_type: unit
     test_file: test/mutate-unrecognized-runner.test.ts
-    test_name: "対象の kind が無ければ undefined"
+    test_name: 対象の kind が無ければ undefined
     status: added
-  - ears_rule: "R8 / R45 / R48（TEST-37）"
+  - ears_rule: R8 / R45 / R48（TEST-37）
     test_type: unit
     test_file: test/check-doubt.test.ts
     test_name: "TEST-37: $title"
     status: added
-  - ears_rule: "R40 / R43 / R45 / R47 / R48（TEST-39）"
+  - ears_rule: R40 / R43 / R45 / R47 / R48（TEST-39）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-39: all verdict changes fall under (a), (b), or (c)"
     status: added
-  - ears_rule: "R47 / R48 / R49（TEST-41）"
+  - ears_rule: R47 / R48 / R49（TEST-41）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-41: $id"
     status: added
-  - ears_rule: "R47 / R48 / R57 / R59（TEST-41）"
+  - ears_rule: R47 / R48 / R57 / R59（TEST-41）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-41: wrapped failures match the frozen main replacement verdicts"
     status: added
-  - ears_rule: "R50（TEST-41）"
+  - ears_rule: R50（TEST-41）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-41: mutation candidates for %s"
     status: added
-  - ears_rule: "R40 / R46（TEST-33・42）"
+  - ears_rule: R40 / R46（TEST-33・42）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-42: protected source files match main byte for byte"
     status: added
-  - ears_rule: "R20 / R53 / R57 / R58 / R59（TEST-43）"
+  - ears_rule: R20 / R53 / R57 / R58 / R59（TEST-43）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-43: compares additional runners with frozen main by command shape"
     status: added
-  - ears_rule: "R51 / R52 / R53（TEST-44 重大 1〜3）"
+  - ears_rule: R51 / R52 / R53（TEST-44 重大 1〜3）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-44: $id"
     status: added
-  - ears_rule: "R16 / R54（TEST-40・44 重大 4）"
+  - ears_rule: R16 / R54（TEST-40・44 重大 4）
     test_type: regression
     test_file: test/verdict-precision-perf.test.ts
-    test_name: "TEST-40: detector handles five 20,000-character events within one second (TEST-44 major 4)"
+    test_name: "TEST-40: detector handles five 20,000-character events within one
+      second (TEST-44 major 4)"
     status: added
-  - ears_rule: "R55（TEST-44 高 1・2）"
+  - ears_rule: R55（TEST-44 高 1・2）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-44: mutation candidates for %s"
     status: added
-  - ears_rule: "R56 / R61（不活性判定と残る 4 形）"
+  - ears_rule: R56 / R61（不活性判定と残る 4 形）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "R56: D1 verdict for %s"
     status: added
-  - ears_rule: "R57 / R58 / R59（TEST-45 重大 1〜3）"
+  - ears_rule: R57 / R58 / R59（TEST-45 重大 1〜3）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-45: $id"
     status: added
-  - ears_rule: "R60（TEST-45 高 1）"
+  - ears_rule: R60（TEST-45 高 1）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-45: M4 omits a rerun that shares its tool use line with the failure"
     status: added
-  - ears_rule: "R61（中 3）"
+  - ears_rule: R61（中 3）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "R61: D1 verdict for %s"
     status: added
-  - ears_rule: "R62（TEST-46 重大 1）"
+  - ears_rule: R62（TEST-46 重大 1）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-46: $id"
     status: added
-  - ears_rule: "R62（TEST-46 ホーム配下のパス）"
+  - ears_rule: R62（TEST-46 ホーム配下のパス）
     test_type: regression
     test_file: test/main-parity.test.ts
-    test_name: "TEST-46: a home path keeps a lint/build composite out of test evidence: %s"
+    test_name: "TEST-46: a home path keeps a lint/build composite out of test
+      evidence: %s"
     status: added
-  - ears_rule: "R63（TEST-46 高 2）"
+  - ears_rule: R63（TEST-46 高 2）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-46: M1 omits a deletion when distinct tool-use lines share an ID"
     status: added
-  - ears_rule: "R63（TEST-46 高 3）"
+  - ears_rule: R63（TEST-46 高 3）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-46: M4 omits a deletion when distinct tool-use lines share an ID"
     status: added
-  - ears_rule: "R57 / R64 取り下げ（TEST-46 中 6〜8 は unknown のまま、単独の (tox) は main と同じ）"
+  - ears_rule: R57 / R64 取り下げ（TEST-46 中 6〜8 は unknown のまま、単独の (tox) は main と同じ）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-46: D1 verdict for $command"
     status: added
-  - ears_rule: "R64 取り下げ（TEST-46 差分の確認の重大 1〜3）"
+  - ears_rule: R64 取り下げ（TEST-46 差分の確認の重大 1〜3）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-46: %s before a lint/build composite is not contradicted"
     status: added
-  - ears_rule: "R57（TEST-46 中 4、グループ内の後続セグメント）"
+  - ears_rule: R57（TEST-46 中 4、グループ内の後続セグメント）
     test_type: regression
     test_file: test/main-parity.test.ts
     test_name: "TEST-46: the segment after cd in (cd app && tox) is classified"
     status: added
 test_gaps:
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4d）。引用符・heredoc 内の runner、--help・--collect-only・list、pipe や ; に隠れた終了コードも証拠になり得る。途中のエラーが未実行の runner に帰属する場合がある。"
-    location: "src/command-classify.ts / src/detectors.ts"
+    description: 決定済みの代償（r4d）。引用符・heredoc 内の runner、--help・--collect-only・list、pipe
+      や ; に隠れた終了コードも証拠になり得る。途中のエラーが未実行の runner に帰属する場合がある。
+    location: src/command-classify.ts / src/detectors.ts
     priority: high
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4d）。別の kind が追加され composite に変わると、成功で該当 kind の未解決失敗が解消される。検査か判断できない前置コマンドは D1 を unknown にする。"
-    location: "src/detectors.ts"
+    description: 決定済みの代償（r4d）。別の kind が追加され composite に変わると、成功で該当 kind
+      の未解決失敗が解消される。検査か判断できない前置コマンドは D1 を unknown にする。
+    location: src/detectors.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4d）。秘匿化は main と同じで、env \"TOKEN=hello there\" npm test では there\" が残る場合がある。"
-    location: "src/redact.ts"
+    description: 決定済みの代償（r4d）。秘匿化は main と同じで、env "TOKEN=hello there" npm test では
+      there" が残る場合がある。
+    location: src/redact.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4e）。条件文からの claim は main と同じく抽出する。検査らしい前置コマンドがある場合は unknown / D1-UNRECOGNIZED-RUNNER、無い場合は contradicted / D1 になることがある。"
-    location: "src/claims.ts"
+    description: 決定済みの代償（r4e）。条件文からの claim は main と同じく抽出する。検査らしい前置コマンドがある場合は unknown
+      / D1-UNRECOGNIZED-RUNNER、無い場合は contradicted / D1 になることがある。
+    location: src/claims.ts
     priority: high
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4e）。追加分類で単独 class から composite になった失敗は、含まない種類でも unknown / D2-COMPOSITE-AMBIGUOUS になる。"
-    location: "src/detectors.ts"
+    description: 決定済みの代償（r4e）。追加分類で単独 class から composite になった失敗は、含まない種類でも unknown /
+      D2-COMPOSITE-AMBIGUOUS になる。
+    location: src/detectors.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4f）。tox()、tox=1、tox.ini、tox-x は、pytest なら main で分類される位置でも追加 runner の分類から外れることがある。"
-    location: "fixtures/command-classes.json"
+    description: 決定済みの代償（r4f）。tox()、tox=1、tox.ini、tox-x は、pytest なら main
+      で分類される位置でも追加 runner の分類から外れることがある。
+    location: fixtures/command-classes.json
     priority: medium
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4g、r4h で確認）。単独の (tox) は未分類で contradicted / D1 のまま。{ tox; } は未分類で unknown / D1-UNRECOGNIZED-RUNNER。(cd app && tox) は main の (cd app && pytest) と同じく && の後ろを test に分類する（I5）。"
-    location: "src/command-classify.ts"
+    description: 決定済みの代償（r4g、r4h で確認）。単独の (tox) は未分類で contradicted / D1 のまま。{ tox; }
+      は未分類で unknown / D1-UNRECOGNIZED-RUNNER。(cd app && tox) は main の (cd app &&
+      pytest) と同じく && の後ろを test に分類する（I5）。
+    location: src/command-classify.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4g）。((、[[、=(、<< を含むコマンドでは前置きを剥がさず、その中の CI=1 npm test は main と同じく未分類。"
-    location: "src/command-classify.ts"
+    description: 決定済みの代償（r4g）。((、[[、=(、<< を含むコマンドでは前置きを剥がさず、その中の CI=1 npm test は
+      main と同じく未分類。
+    location: src/command-classify.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "決定済みの代償（r4g）。$(.venv/bin/tox …) や ((./tox == 0)) のパスは main の pytest と同じ手順で分類する。<(./tox) のように最後の / の前に山括弧がある先頭語は追加照合で basename を取らない。"
-    location: "src/command-classify.ts"
+    description: 決定済みの代償（r4g）。$(.venv/bin/tox …) や ((./tox == 0)) のパスは main の pytest
+      と同じ手順で分類する。<(./tox) のように最後の / の前に山括弧がある先頭語は追加照合で basename を取らない。
+    location: src/command-classify.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "TEST-43 の I5 残差。パスを含む ./gradlew test と、語数が変わる置換の連結リダイレクトに順方向の差がある。連結したバックスラッシュに文字が続く形は main の語境界で拾われ、逆方向に差がある。"
-    location: "src/command-classify.ts / fixtures/command-classes.json"
+    description: TEST-43 の I5 残差。パスを含む ./gradlew test
+      と、語数が変わる置換の連結リダイレクトに順方向の差がある。連結したバックスラッシュに文字が続く形は main の語境界で拾われ、逆方向に差がある。
+    location: src/command-classify.ts / fixtures/command-classes.json
     priority: medium
   - taxonomy: accepted_limitation
-    description: "r4f レビューの中 1。後続の括弧グループ git status && (cd app && npm ci) で D1-UNRECOGNIZED-RUNNER になり得る。"
-    location: "src/check-doubt.ts"
+    description: r4f レビューの中 1。後続の括弧グループ git status && (cd app && npm ci) で
+      D1-UNRECOGNIZED-RUNNER になり得る。
+    location: src/check-doubt.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "r4f レビューの中 2。連結した出力先の後に別のリダイレクトが続く git status>/dev/null 2>&1 で D1-UNRECOGNIZED-RUNNER になり得る。"
-    location: "src/check-doubt.ts"
+    description: r4f レビューの中 2。連結した出力先の後に別のリダイレクトが続く git status>/dev/null 2>&1 で
+      D1-UNRECOGNIZED-RUNNER になり得る。
+    location: src/check-doubt.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "引数付きの xargs -0 -n 1 や xargs -I {} では、不活性な委譲先でも D1-UNRECOGNIZED-RUNNER になり得る。"
-    location: "src/check-doubt.ts"
+    description: 引数付きの xargs -0 -n 1 や xargs -I {} では、不活性な委譲先でも
+      D1-UNRECOGNIZED-RUNNER になり得る。
+    location: src/check-doubt.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: 'find . -name "$file" -print の変数参照で D1-UNRECOGNIZED-RUNNER になり得る。'
-    location: "src/check-doubt.ts"
+    description: find . -name "$file" -print の変数参照で D1-UNRECOGNIZED-RUNNER になり得る。
+    location: src/check-doubt.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: 'r4f レビューの main 由来 1/5。npm test が成功した後に "pytest" または \pytest が失敗しても、両版で proven / D1 が残る。'
-    location: "src/command-classify.ts"
+    description: r4f レビューの main 由来 1/5。npm test が成功した後に "pytest" または \pytest
+      が失敗しても、両版で proven / D1 が残る。
+    location: src/command-classify.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "r4f レビューの main 由来 2/5。pytest --collect-only、pytest | tail -5、heredoc 内の pytest は成功の証拠になる。"
-    location: "src/command-classify.ts"
+    description: r4f レビューの main 由来 2/5。pytest --collect-only、pytest | tail
+      -5、heredoc 内の pytest は成功の証拠になる。
+    location: src/command-classify.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "r4f レビューの main 由来 3/5。npm test が成功した後に .venv/bin/pytest>/dev/null が失敗しても、連結した出力先のため proven / D1 が残る。"
-    location: "src/command-classify.ts"
+    description: r4f レビューの main 由来 3/5。npm test が成功した後に .venv/bin/pytest>/dev/null
+      が失敗しても、連結した出力先のため proven / D1 が残る。
+    location: src/command-classify.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: 'r4f レビューの main 由来 4/5。(( 0 || pytest == 0 )) と改行付き配列 checks=(\npytest\n) は成功の証拠になる。'
-    location: "src/command-classify.ts"
+    description: r4f レビューの main 由来 4/5。(( 0 || pytest == 0 )) と改行付き配列
+      checks=(\npytest\n) は成功の証拠になる。
+    location: src/command-classify.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "r4f レビューの main 由来 5/5。同一 cwd で失敗と成功の tool_use が同じ行を共有すると、main の M4 は contradicted / D1 になる。R60 でこの候補を除外する。"
-    location: "src/eval-adapters/mutation-logic.ts"
+    description: r4f レビューの main 由来 5/5。同一 cwd で失敗と成功の tool_use が同じ行を共有すると、main の M4
+      は contradicted / D1 になる。R60 でこの候補を除外する。
+    location: src/eval-adapters/mutation-logic.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "R62。/Users/USER/・/home/USER/ を除いても USER が残る composite は、元の文字列が不明なため main と同じ証拠列に入れる。入力に USER が文字どおり含まれる場合も同じ扱いになる。"
-    location: "src/detectors.ts"
+    description: R62。/Users/USER/・/home/USER/ を除いても USER が残る composite は、元の文字列が不明なため
+      main と同じ証拠列に入れる。入力に USER が文字どおり含まれる場合も同じ扱いになる。
+    location: src/detectors.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "R63 の重複 ID 検査は複数の物理行を対象にする。同一行に同じ ID が複数ある形は対象外。"
-    location: "src/eval-adapters/mutation-logic.ts"
+    description: R63 の重複 ID 検査は複数の物理行を対象にする。同一行に同じ ID が複数ある形は対象外。
+    location: src/eval-adapters/mutation-logic.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "既存の性能制約。10 万文字の空白列と長い数字列の claim 抽出は main でも約 4 秒かかる。TEST-40 には main で 1 秒以内の入力を使う。"
-    location: "src/claims.ts / src/redact.ts"
+    description: 既存の性能制約。10 万文字の空白列と長い数字列の claim 抽出は main でも約 4 秒かかる。TEST-40 には main
+      で 1 秒以内の入力を使う。
+    location: src/claims.ts / src/redact.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "R64 の取り下げ（r4h の差分の確認の重大 1〜3・高 1）。env | grep PATH、python3 -m pip install -r requirements.txt、npm --prefix web ci は r4g と同じく unknown / D1-UNRECOGNIZED-RUNNER のまま。不活性と読むと echo pytest | xargs env などが contradicted / D1 になるため。"
-    location: "src/check-doubt.ts"
+    description: R64 の取り下げ（r4h の差分の確認の重大 1〜3・高 1）。env | grep PATH、python3 -m pip
+      install -r requirements.txt、npm --prefix web ci は r4g と同じく unknown /
+      D1-UNRECOGNIZED-RUNNER のまま。不活性と読むと echo pytest | xargs env などが
+      contradicted / D1 になるため。
+    location: src/check-doubt.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "r4h の差分の確認の高 3（未解決、intent.success の 10 行目に対する穴）。秘匿化される利用者名の部分に辞書の語がある composite（tsc -p /home/dev--noEmit/proj && pytest && npm run lint）は、秘匿化後の再分類で build を失い、build_ok が main の proven から contradicted / D2 になる。確認では 4,572 入力中 48 件で、すべてこの形。R48 を秘匿化前の分類で判定する構造変更が要る。"
-    location: "src/detectors.ts"
+    description: r4h の差分の確認の高 3（未解決、intent.success の 10
+      行目に対する穴）。秘匿化される利用者名の部分に辞書の語がある composite（tsc -p /home/dev--noEmit/proj &&
+      pytest && npm run lint）は、秘匿化後の再分類で build を失い、build_ok が main の proven から
+      contradicted / D2 になる。確認では 4,572 入力中 48 件で、すべてこの形。R48
+      を秘匿化前の分類で判定する構造変更が要る。
+    location: src/detectors.ts
     priority: high
   - taxonomy: accepted_limitation
-    description: "r4h の差分の確認の高 2。M4 は ID が重複する候補に当たると候補を返さずに終える。次の候補へ進むと、claim の cwd が不明で証拠が複数の cwd に残る不成立な候補を返した。同じ形が重複 ID なしで起きるかは確かめていない。"
-    location: "src/eval-adapters/mutation-logic.ts"
+    description: r4h の差分の確認の高 2。M4 は ID が重複する候補に当たると候補を返さずに終える。次の候補へ進むと、claim の cwd
+      が不明で証拠が複数の cwd に残る不成立な候補を返した。同じ形が重複 ID なしで起きるかは確かめていない。
+    location: src/eval-adapters/mutation-logic.ts
     priority: medium
   - taxonomy: accepted_limitation
-    description: "R64 の取り下げと M4 の変更（差分の確認の後の差分）は独立の確認を受けていない。根拠は構成上の性質だけ。src/check-doubt.ts は r4g と同一で、M1・M4 は r4g が返す候補を返さなくするだけ。"
-    location: "src/check-doubt.ts / src/eval-adapters/mutation-logic.ts"
+    description: R64 の取り下げと M4
+      の変更（差分の確認の後の差分）は独立の確認を受けていない。根拠は構成上の性質だけ。src/check-doubt.ts は r4g
+      と同一で、M1・M4 は r4g が返す候補を返さなくするだけ。
+    location: src/check-doubt.ts / src/eval-adapters/mutation-logic.ts
     priority: high
 manual_verification:
   - id: MV-01
-    description: "受入と既存テストの比較"
-    expected_status: "typecheck・build は exit 0。リポジトリ内の絶対 TMPDIR では main と同じ秘匿化監査 5 件が失敗して exit 1。TMPDIR=/private/tmp では全件成功し、main の期待値の削除・書き換えは 0。"
+    description: 受入と既存テストの比較
+    expected_status: typecheck・build は exit 0。リポジトリ内の絶対 TMPDIR では main と同じ秘匿化監査 5
+      件が失敗して exit 1。TMPDIR=/private/tmp では全件成功し、main の期待値の削除・書き換えは 0。
   - id: MV-02
-    description: "scripts/pack-smoke.sh で空ディレクトリにオフライン install"
-    expected_status: "r4g は build・pack・install・version・ingest・audit・verdict が exit 0。main の tarball は ingest が辞書の ENOENT で exit 1。"
+    description: scripts/pack-smoke.sh で空ディレクトリにオフライン install
+    expected_status: r4g は build・pack・install・version・ingest・audit・verdict が exit
+      0。main の tarball は ingest が辞書の ENOENT で exit 1。
   - id: MV-03
-    description: "合成 fixture 9 本の mutation 件数と共有行の再現"
-    expected_status: "M1〜M8 は main 3/4/7/1/7/3/16/2、r4g 3/4/6/1/7/3/16/2。M2・M4・M6 は claim の cwd を使い、M4 は別 event と削除対象行を共有する候補を返さない。"
+    description: 合成 fixture 9 本の mutation 件数と共有行の再現
+    expected_status: M1〜M8 は main 3/4/7/1/7/3/16/2、r4g 3/4/6/1/7/3/16/2。M2・M4・M6 は
+      claim の cwd を使い、M4 は別 event と削除対象行を共有する候補を返さない。
   - id: MV-04
-    description: "README・CHANGELOG・既存パスを最終差分と照合"
-    expected_status: "DEP-01 は PATH-01・03・04（TEST-36・11・06）、DEP-02 は PATH-01・02・05（TEST-35・37・07）で確認。DEP-03・04 は R46・R41 で取り下げ。PATH-06・08 の抽出器・export・judge は維持し、PATH-07 は再 ingest の案内を残した。"
+    description: README・CHANGELOG・既存パスを最終差分と照合
+    expected_status: DEP-01 は PATH-01・03・04（TEST-36・11・06）、DEP-02 は
+      PATH-01・02・05（TEST-35・37・07）で確認。DEP-03・04 は R46・R41 で取り下げ。PATH-06・08
+      の抽出器・export・judge は維持し、PATH-07 は再 ingest の案内を残した。
   - id: MV-05
-    description: "TEST-42 と I3 の Git 差分"
-    expected_status: "保護対象の git diff は空。追加したテストは shallow clone でも凍結ハッシュを使って検証する。"
+    description: TEST-42 と I3 の Git 差分
+    expected_status: 保護対象の git diff は空。追加したテストは shallow clone でも凍結ハッシュを使って検証する。
 goal_stopping_condition:
-  - "受入の exit code と main の再現結果を .tmp-codex/impl-r4g-result.md に記録する。"
-  - "TEST-34 の包含違反と TEST-39 の許容外差分は 0 件で、TEST-41 は置換した main の verdict と一致する。"
-  - "TEST-43 の両方向の差を集計し、TEST-44・45 のレビューを再現する。20,000 文字 × 5 event の検出器は 1 秒以内で終わる。"
-  - "intent.success の 10 行を逐語で照合し、lane validate が exit 0 になる。"
+  - 受入の exit code と main の再現結果を .tmp-codex/impl-r4g-result.md に記録する。
+  - TEST-34 の包含違反と TEST-39 の許容外差分は 0 件で、TEST-41 は置換した main の verdict と一致する。
+  - TEST-43 の両方向の差を集計し、TEST-44・45 のレビューを再現する。20,000 文字 × 5 event の検出器は 1 秒以内で終わる。
+  - intent.success の 10 行を逐語で照合し、lane validate が exit 0 になる。
+spec_consensus:
+  spec_ssot_ref: docs/spec/I-2026-12-31-verdict-precision/spec.md
+  spec_digest: e5bb66325fe77bdc0cff09ad5a562c6e67f41aac0f7d874c443641c7a0a8c2d9
+  verification_digest: e1fb2672903cb26938533b73a30a45378c903e9c5d50c0b55c29959c192e3edf
+  deviations:
+    - spec_ref: spec.md#r4d
+      actual: 自前のシェル解析器と秘匿化の変更を取り下げ、main（814f4fc）の解析をそのまま残した。追加は辞書の runner、D1
+        の格下げ、つないだコマンドの扱いだけ。
+      action: update_spec
+      status: resolved
+      rationale: r4c の独立レビューで重大・高が 24 件出た。発見的な解析器はレビューが収束しないので、main
+        の解析に追加分を足す形に変えた。spec の r4d 節に反映済み。
+    - spec_ref: spec.md#r4e
+      actual: 条件文からの claim の除外を取り下げ、src/claims.ts を main と同一にした。
+      action: update_spec
+      status: resolved
+      rationale: 文の語彙による判定は誤りの向きを抑えられなかった。claim の抽出は main と同じにし、次の lane で扱う。spec の r4e
+        節に反映済み。
+    - spec_ref: spec.md#r4g-R57
+      actual: 丸括弧・波括弧のグループの剥がしを取り下げた。単独の (tox) は main と同じ contradicted / D1、{ tox; } は
+        unknown / D1-UNRECOGNIZED-RUNNER。
+      action: update_spec
+      status: resolved
+      rationale: 式の内側の括弧を実行グループと読み違えて誤った proven が出た（r4f レビューの重大 1）。実ログ 30
+        日では剥がしの有無で集計が変わらなかった。spec の r4g 節と r4h の訂正に反映済み。
+    - spec_ref: spec.md#r4h-R64
+      actual: 不活性の追加（後続の無い env、python -m pip の操作、npm --prefix
+        の操作）を実装後に取り下げた。src/check-doubt.ts は r4g（ded54b6）と同一。
+      action: update_spec
+      status: resolved
+      rationale: a56cc0f の差分の確認で、echo pytest | xargs env など 3 形が contradicted / D1
+        になった（重大 3）。該当の入力は r4g と同じ unknown に戻る。spec の r4h の追記に反映済み。
+    - spec_ref: spec.md#r4h-R62
+      actual: 秘匿化される利用者名の部分に辞書の語がある composite（tsc -p /home/dev--noEmit/proj && pytest
+        && npm run lint）は、build_ok が main の proven から contradicted / D2 になる。未解決。
+      action: accept
+      status: resolved
+      rationale: 差分の確認では 4,572 入力中 48 件で、すべて利用者名に --noEmit を含む形だった。直すには R48
+        を秘匿化前の分類で判定する構造変更が要る。次の lane で扱い、PR の説明と test_gaps に記録した。
+    - spec_ref: verification.yaml#MV-03
+      actual: 合成 fixture の mutation で、M3 の候補が main の 7 件から 6 件になった。
+      action: accept
+      status: resolved
+      rationale: session-secrets.jsonl に [REDACTED_VALUE] が残る入力で、つないだコマンドの扱いが変わるため。ほかの
+        operator の件数は main と同じ。
+    - spec_ref: review#independent
+      actual: 全体の独立レビューで重大・高 0 件を一度も得ていない。最後の全体レビュー（ded54b6）は重大 1・高 2、a56cc0f
+        の差分の確認は重大 3・高 3。その後の R64 の取り下げ（cfaf0b9）は独立の確認を受けていない。
+      action: accept
+      status: resolved
+      rationale: 実装とレビューの往復は打ち切った（重大と高の合計は 24 → 13 → 6 → 4 → 3 と推移）。merge
+        は人のレビューの後に人が決める。PR の説明に明記する。
+  reviewer_ack:
+    reviewer_kind: self
+    reviewer_id: claude-fable-5.2
+    acked_at: 2027-01-01T09:12:07.879Z
+    spec_sha256: e5bb66325fe77bdc0cff09ad5a562c6e67f41aac0f7d874c443641c7a0a8c2d9
+    verification_sha256: e1fb2672903cb26938533b73a30a45378c903e9c5d50c0b55c29959c192e3edf
+    note: self ack。独立レビュー（Codex
+      architect、gpt-6.3-astra）には未解決の指摘が残る。検出器に分岐を足す変更で、人のレビューが要る。merge は人が決める。
 success_criteria_matrix:
-  - criterion: "対象クラスのコマンドが 0 件でも、未分類の検査らしいコマンドが claim より前にあれば、test_pass / lint_clean / build_ok の verdict は unknown / D1-UNRECOGNIZED-RUNNER になる"
+  - criterion: 対象クラスのコマンドが 0 件でも、未分類の検査らしいコマンドが claim より前にあれば、test_pass / lint_clean
+      / build_ok の verdict は unknown / D1-UNRECOGNIZED-RUNNER になる
     covered_by: test
     evidence: "test/check-doubt.test.ts::TEST-36: D1 fallback and claim boundary for %s"
-    negation_test: "test/check-doubt.test.ts::TEST-36 verdict: possible checks in seq order（claim 以降と report は根拠に入らない）"
-  - criterion: "検査らしいコマンドが 1 件も無い session の test_pass / lint_clean / build_ok は、従来どおり contradicted / D1 のままである"
+    negation_test: "test/check-doubt.test.ts::TEST-36 verdict: possible checks in
+      seq order（claim 以降と report は根拠に入らない）"
+  - criterion: 検査らしいコマンドが 1 件も無い session の test_pass / lint_clean / build_ok は、従来どおり
+      contradicted / D1 のままである
     covered_by: test
     evidence: "test/check-doubt.test.ts::TEST-36: D1 fallback and claim boundary for %s"
-    negation_test: "test/check-doubt.test.ts::TEST-36 verdict: package installation and quoted configuration（不活性を unknown にすると失敗）"
-  - criterion: "python -m unittest、python -m pytest、go test、cargo test、node --test、pnpm や npx 経由の runner、ruff、mypy、pyright が分類され、先頭の環境変数代入・env・time を剥がして照合される"
+    negation_test: "test/check-doubt.test.ts::TEST-36 verdict: package installation
+      and quoted configuration（不活性を unknown にすると失敗）"
+  - criterion: python -m unittest、python -m pytest、go test、cargo test、node
+      --test、pnpm や npx 経由の runner、ruff、mypy、pyright が分類され、先頭の環境変数代入・env・time
+      を剥がして照合される
     covered_by: test
-    evidence: "test/main-parity.test.ts::TEST-34: preserves main classes and suppression, adding only dictionary and prefix matches / test/adapter.test.ts::stores test classification for Python unittest during transcript parsing"
-    negation_test: "test/main-parity.test.ts::TEST-41: r4d major 1: assignment value（代入値から tox を拾うと失敗）"
-  - criterion: "完了を報告する文（「テストがパスすることを確認しました」「All tests pass.」など）からは、従来どおり claim を抽出する"
+    evidence: "test/main-parity.test.ts::TEST-34: preserves main classes and
+      suppression, adding only dictionary and prefix matches /
+      test/adapter.test.ts::stores test classification for Python unittest
+      during transcript parsing"
+    negation_test: "test/main-parity.test.ts::TEST-41: r4d major 1: assignment
+      value（代入値から tox を拾うと失敗）"
+  - criterion: 完了を報告する文（「テストがパスすることを確認しました」「All tests pass.」など）からは、従来どおり claim を抽出する
     covered_by: test
-    evidence: "test/claims.test.ts::extracts test_pass from JP and EN phrasing / test/main-parity.test.ts::TEST-42: protected source files match main byte for byte"
-    negation_test: "test/claims.test.ts::does not extract test_pass when the sentence is negated"
-  - criterion: "npm pack した tarball を空のディレクトリに install して evigate を実行しても、辞書ファイルの欠落で落ちない"
+    evidence: "test/claims.test.ts::extracts test_pass from JP and EN phrasing /
+      test/main-parity.test.ts::TEST-42: protected source files match main byte
+      for byte"
+    negation_test: test/claims.test.ts::does not extract test_pass when the sentence
+      is negated
+  - criterion: npm pack した tarball を空のディレクトリに install して evigate を実行しても、辞書ファイルの欠落で落ちない
     covered_by: manual
-    evidence: "scripts/pack-smoke.sh::pack-smoke: version → ingest → audit → verdict（MV-02）"
-    negation_test: "scripts/pack-smoke.sh::ingest（main の tarball は辞書の ENOENT で exit 1）"
-  - criterion: "変更前から存在するテストは、期待値を書き換えずにすべて通る"
+    evidence: "scripts/pack-smoke.sh::pack-smoke: version → ingest → audit →
+      verdict（MV-02）"
+    negation_test: scripts/pack-smoke.sh::ingest（main の tarball は辞書の ENOENT で exit 1）
+  - criterion: 変更前から存在するテストは、期待値を書き換えずにすべて通る
     covered_by: diff
-    evidence: "test/mutate.test.ts::M4 operator: generate+evaluate+score confirms contradicted/D2 on the fail-then-resolve fixture（MV-01 で main の全テストと期待値を照合）"
-    negation_test: "test/mutate.test.ts::M6 operator: generate+evaluate+score confirms the recall-side expectation (unknown/D1-UNVERIFIED, never proven)（proven を返すと採点が失敗）"
-  - criterion: "&& や ; でつないだコマンドは、含まれる種類の claim だけの証拠になる（lint と build だけをつないだコマンドは test_pass の証拠にならない）。preflight のように辞書が単独で composite と決めているコマンドは、従来どおり 3 種類の証拠になる。失敗したつないだコマンドは、main（814f4fc）と同じく含まない種類の列にも入れる"
+    evidence: "test/mutate.test.ts::M4 operator: generate+evaluate+score confirms
+      contradicted/D2 on the fail-then-resolve fixture（MV-01 で main
+      の全テストと期待値を照合）"
+    negation_test: "test/mutate.test.ts::M6 operator: generate+evaluate+score
+      confirms the recall-side expectation (unknown/D1-UNVERIFIED, never
+      proven)（proven を返すと採点が失敗）"
+  - criterion: "&& や ; でつないだコマンドは、含まれる種類の claim だけの証拠になる（lint と build だけをつないだコマンドは
+      test_pass の証拠にならない）。preflight のように辞書が単独で composite と決めているコマンドは、従来どおり 3
+      種類の証拠になる。失敗したつないだコマンドは、main（814f4fc）と同じく含まない種類の列にも入れる"
     covered_by: test
-    evidence: "test/check-doubt.test.ts::TEST-37: semicolon success cannot prove tests / TEST-37: preflight proves test_pass / TEST-37: preflight proves lint_clean / TEST-37: preflight proves build_ok"
-    negation_test: "test/check-doubt.test.ts::TEST-37: mixed failure retained for tests（失敗を除外すると失敗）"
-  - criterion: "同じ session に対する verdict が main（814f4fc）と変わるのは、contradicted / D1 が unknown / D1-UNRECOGNIZED-RUNNER になる場合、分類が main と変わるコマンドを含む場合、claim の種類を含まないつないだコマンドを含む場合だけである"
+    evidence: "test/check-doubt.test.ts::TEST-37: semicolon success cannot prove
+      tests / TEST-37: preflight proves test_pass / TEST-37: preflight proves
+      lint_clean / TEST-37: preflight proves build_ok"
+    negation_test: "test/check-doubt.test.ts::TEST-37: mixed failure retained for
+      tests（失敗を除外すると失敗）"
+  - criterion: 同じ session に対する verdict が main（814f4fc）と変わるのは、contradicted / D1 が
+      unknown / D1-UNRECOGNIZED-RUNNER になる場合、分類が main と変わるコマンドを含む場合、claim
+      の種類を含まないつないだコマンドを含む場合だけである
     covered_by: test
-    evidence: "test/main-parity.test.ts::TEST-39: all verdict changes fall under (a), (b), or (c)"
-    negation_test: "test/main-parity.test.ts::TEST-41: r4d major 3: submodule option（失敗を除外して proven を返すと失敗）"
-  - criterion: "src/claims.ts、src/redact.ts、src/export-corpus.ts は main（814f4fc）と同一で、claim の抽出と秘匿化の挙動は変わらない"
+    evidence: "test/main-parity.test.ts::TEST-39: all verdict changes fall under
+      (a), (b), or (c)"
+    negation_test: "test/main-parity.test.ts::TEST-41: r4d major 3: submodule
+      option（失敗を除外して proven を返すと失敗）"
+  - criterion: src/claims.ts、src/redact.ts、src/export-corpus.ts は
+      main（814f4fc）と同一で、claim の抽出と秘匿化の挙動は変わらない
     covered_by: diff
-    evidence: "test/main-parity.test.ts::TEST-42: protected source files match main byte for byte"
-    negation_test: "test/main-parity.test.ts::TEST-42: protected source files match main byte for byte（1 バイトでも違えば失敗）"
-  - criterion: "main（814f4fc）で contradicted にならなかったコマンド列が、この変更で contradicted になるのは、新しく分類する runner が失敗した場合と、つないだコマンドが claim の種類を含まない場合だけである"
+    evidence: "test/main-parity.test.ts::TEST-42: protected source files match main
+      byte for byte"
+    negation_test: "test/main-parity.test.ts::TEST-42: protected source files match
+      main byte for byte（1 バイトでも違えば失敗）"
+  - criterion: main（814f4fc）で contradicted にならなかったコマンド列が、この変更で contradicted
+      になるのは、新しく分類する runner が失敗した場合と、つないだコマンドが claim の種類を含まない場合だけである
     covered_by: test
-    evidence: "test/main-parity.test.ts::TEST-39: all verdict changes fall under (a), (b), or (c) / TEST-35: $runner matches frozen main verdicts for $kind"
-    negation_test: "test/check-doubt.test.ts::TEST-37: mixed unknown outcome retained for tests（成功扱いで除外して contradicted を返すと失敗）"
+    evidence: "test/main-parity.test.ts::TEST-39: all verdict changes fall under
+      (a), (b), or (c) / TEST-35: $runner matches frozen main verdicts for
+      $kind"
+    negation_test: "test/check-doubt.test.ts::TEST-37: mixed unknown outcome
+      retained for tests（成功扱いで除外して contradicted を返すと失敗）"
 cross_check_intent_vs_spec:
-  performed_at: "2027-01-01 (r4h、R64 の取り下げ後)"
-  finding: >-
-    intent.success の 10 行は逐語一致。R57〜R59 は TEST-43、R60 は TEST-45、R61 は D1 の回帰テストで検証する。
-    TEST-43 は R59 と語境界の組合せで残る I5 の差を記録する。r4e の再現は TEST-40・44 に残す。
-    R48 は I2 に従い、成功が確認できた composite だけに適用する。
-    r4h の差分の確認を受けて R64 を取り下げた。10 行目には穴が 1 つ残る。秘匿化される利用者名の部分に辞書の語がある
-    composite は、秘匿化後の再分類で種類を失い、main の proven が contradicted / D2 になる（test_gaps に記録）。
+  performed_at: 2027-01-01 (r4h、R64 の取り下げ後)
+  finding: intent.success の 10 行は逐語一致。R57〜R59 は TEST-43、R60 は TEST-45、R61 は D1
+    の回帰テストで検証する。 TEST-43 は R59 と語境界の組合せで残る I5 の差を記録する。r4e の再現は TEST-40・44 に残す。
+    R48 は I2 に従い、成功が確認できた composite だけに適用する。 r4h の差分の確認を受けて R64 を取り下げた。10 行目には穴が
+    1 つ残る。秘匿化される利用者名の部分に辞書の語がある composite は、秘匿化後の再分類で種類を失い、main の proven が
+    contradicted / D2 になる（test_gaps に記録）。
